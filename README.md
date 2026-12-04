@@ -18,7 +18,7 @@ npm run dev
 
 ## 設定
 
-`wrangler.jsonc` 將 `ALBUM_BUCKET` 綁定到 `family-album` bucket。其餘設定本機放 `.dev.vars`，正式環境放 Workers Dashboard 的 Variables and Secrets，`ADMIN_ACCESS_TOKEN` 設為 Secret。
+`wrangler.jsonc` 綁定 R2 bucket `family-album`（`ALBUM_BUCKET`）與 Durable Object `ALBUM_MUTATIONS`。其餘設定本機放 `.dev.vars`，正式環境放 Workers Dashboard 的 Variables and Secrets，`ADMIN_ACCESS_TOKEN` 設為 Secret。
 
 | 變數 | 用途／預設值 |
 | --- | --- |
@@ -62,8 +62,6 @@ GitHub Verify 只做驗證。推送 `main` 後由 Cloudflare Workers Builds 部�
 - Deploy command：`npm run deploy`
 - Node：24.21.0
 
-npm 阻擋安裝腳本時，用 `npm install-scripts ls` 檢查再核准；`allowScripts` 只核准 `esbuild` 與 `workerd`。
-
 ## 垃圾桶
 
 從管理模式右下角開啟，可預覽、還原或永久刪除媒體。原位置已有同名項目時無法還原。到期項目由每小時排程刪除。
@@ -73,14 +71,16 @@ npm 阻擋安裝腳本時，用 `npm install-scripts ls` 檢查再核准；`allo
 ## 使用限制
 
 - 每批最多 20 個檔案、共 32 MiB（以壓縮後大小計）。支援 JPEG、PNG、WebP、GIF、AVIF、HEIC／HEIF、MP4、WebM、QuickTime。
-- JPEG 會縮到長邊 1920px 並轉成 WebP，不保留 EXIF。其他格式保留原檔，拍攝位置等中繼資料會一起公開。
-- 資料夾最多兩層。每次請求最多移動或刪除 10 項，介面會自動分批。
+- JPEG 縮到長邊 1920px 並轉成 WebP（Safari 為 JPEG），不保留 EXIF；壓縮後沒變小或壓縮失敗時上傳原檔。原檔的拍攝位置等中繼資料會一起公開。
+- 資料夾最多兩層，名稱最多 30 字。一次最多移動或刪除 200 項，每 10 項一個請求。
 - 改名或移動超過約 490 個檔案的資料夾可能失敗。
 - 刪除資料夾會把內容上移一層，資料夾本身無法還原。
 - 10 GB 容量條只是前端提醒，不是伺服器配額或零費用保證。批次操作不是交易，失敗時可能已完成一部分。
-- 密碼限速的計數在重新啟動或部署後歸零。
+- 密碼限速的計數存在 Durable Object 記憶體，閒置、重新啟動或部署後歸零。
 - Workers Free 每日 10 萬次請求，用完後整站要到台灣時間 08:00 才恢復。
 
 ## 依賴維護
 
-`package.json` 覆寫 `postcss` 版本，把 `satori` 的 `fflate` 固定在 0.7.5（升到 0.8 會壞），將上游固定的 `undici` 7.30.1 指向修正版 7.30.2，並把 8.23.0 以前的 `ws` 指向 8.23.1（`@cloudflare/vite-plugin` 1.72.0 仍固定 8.22.0）。移除覆寫前需通過 `npm audit` 與完整驗證。
+- `overrides`：`satori` 的 `fflate` 固定 0.7.5（0.8 不相容）；8.23.0 以前的 `ws` 指向 8.23.1。移除前需通過 `npm audit` 與完整驗證。
+- `allowScripts` 只核准 `esbuild` 與 `workerd`，版本要與 lockfile 一致。被阻擋時用 `npm install-scripts ls` 檢查。
+- npm 12 預設 `allow-remote=none`，`npm update` 會在 `@tailwindcss/oxide-wasm32-wasi` 失敗；改用 `npm install <套件>@<版本>`。

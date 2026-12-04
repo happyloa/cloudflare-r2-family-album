@@ -16,6 +16,7 @@
 
 - 未經明確授權，不得新增、移動、覆寫或刪除正式 R2 物件。本機開發與測試只用模擬 bucket，不得為 `ALBUM_BUCKET` 加上 `remote: true`。
 - R2 透過 `ALBUM_BUCKET` binding 存取（`lib/r2/core.ts`）。複製是 `get` 後以 `onlyIf: If-None-Match: *` 的 `put` 寫入；保留大小驗證與衝突處理，確認複製後才刪除來源。批次操作不是交易。
+- 寫入與需要驗證的請求都經 Durable Object `ALBUM_MUTATIONS`（`lib/album-mutations.ts`），寫入依序執行。新增需要驗證的 GET 路由要加進 `needsMutationCoordinator`。
 - `.family-album-trash/` 是保留路徑，一般 API 不得操作。到期時間在移入時決定，改保留天數不追溯；`worker.ts` 每小時只清理有效且到期的項目。
 - 不得提交管理密碼、`.env.local` 或 `.dev.vars`。10 GB 容量條不能宣稱為伺服器配額或零費用保證。
 
@@ -23,7 +24,8 @@
 
 - 功能或依賴異動跑 `npm run verify`；框架或互動異動另跑 `npm run test:e2e` 與 `npm run test:e2e:worker`。
 - 文件要核對指令、路徑、連結與實作。
-- 保留 `postcss`、`satori/fflate`、`undici` 與 `ws` 覆寫，移除前確認上游修補並通過 `npm audit` 與建置。
+- 保留 `satori/fflate` 與 `ws` 覆寫，移除前確認上游修補並通過 `npm audit` 與建置。
+- 升級依賴後，`allowScripts` 的版本要與 lockfile 一致。
 
 ## Cloudflare 與文件
 

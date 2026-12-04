@@ -13,9 +13,7 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "dev:worker": "vite dev --port 3001",
     "build": "vite build",
-    "build:worker": "npm run build",
     "start": "node scripts/start-worker.mjs",
     "deploy": "vinext-cloudflare deploy",
     "deploy:dry-run": "npm run build && vinext-cloudflare deploy --dry-run && wrangler deploy --config dist/server/wrangler.json --dry-run",
@@ -50,7 +48,6 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitejs/plugin-rsc": "^0.5.41",
     "jsdom": "^31.0.1",
-    "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
@@ -58,11 +55,9 @@
     "wrangler": "^4.171.0"
   },
   "overrides": {
-    "postcss": "$postcss",
     "satori": {
       "fflate": "0.7.5"
     },
-    "undici@7.30.1": "7.30.2",
     "ws@<8.23.0": "8.23.1"
   }
 }
