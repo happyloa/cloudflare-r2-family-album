@@ -81,6 +81,6 @@ GitHub Verify 只做驗證。推送 `main` 後由 Cloudflare Workers Builds 部�
 
 ## 依賴維護
 
-- `overrides`：`satori` 的 `fflate` 固定 0.7.5（0.8 不相容）；8.23.0 以前的 `ws` 指向 8.23.1。移除前需通過 `npm audit` 與完整驗證。
+- `overrides`：`satori` 的 `fflate` 固定 0.7.5（0.8 不相容）；`undici` 7.30.2 指向 7.30.5；8.23.0 以前的 `ws` 指向 8.23.1。移除前需通過 `npm audit` 與完整驗證。
 - `allowScripts` 只核准 `esbuild` 與 `workerd`，版本要與 lockfile 一致。被阻擋時用 `npm install-scripts ls` 檢查。
 - npm 12 預設 `allow-remote=none`，`npm update` 會在 `@tailwindcss/oxide-wasm32-wasi` 失敗；改用 `npm install <套件>@<版本>`。
