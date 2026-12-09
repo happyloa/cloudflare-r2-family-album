@@ -5,7 +5,7 @@ type BucketUsageResponse = { totalBytes?: number };
 
 /**
  * useBucketUsage Hook: 取得並快取 R2 貯體已使用容量
- * 抽離成共用 hook，讓上傳表單與拖曳上傳都能在上傳後同步刷新用量。
+ * 抽離成共用 hook，讓工具列選檔上傳與拖曳上傳都能在上傳後同步刷新用量。
  */
 export function useBucketUsage(enabled: boolean, authorizedFetch: AuthorizedFetch) {
   const [usageBytes, setUsageBytes] = useState<number | null>(null);

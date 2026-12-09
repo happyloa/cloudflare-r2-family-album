@@ -57,7 +57,6 @@ export default defineConfig({
       ...testEnv,
       CLOUDFLARE_INCLUDE_PROCESS_ENV: 'false',
       CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'true',
-      CLOUDFLARE_VITE_FORCE_LOCAL: 'true',
       ...(!workerRuntime ? { CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH: devConfigPath } : {}),
     },
     timeout: 120000,

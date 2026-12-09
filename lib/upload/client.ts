@@ -6,13 +6,11 @@ import { trimSlashes } from '@/lib/path';
 
 /**
  * 上傳相關的前端共用邏輯
- * 同時供「上傳表單」與「拖曳到頁面上傳」使用，避免重複實作壓縮與 XHR 流程。
+ * 同時供工具列選檔上傳與拖曳到頁面上傳使用，避免重複實作壓縮與 XHR 流程。
  */
 
 // 針對 JPEG 使用 canvas 降解析度後輸出 WebP，瀏覽器不支援 WebP 編碼時改用 JPEG
-async function compressImage(
-  file: File,
-): Promise<{ file: File; warning?: string }> {
+async function compressImage(file: File): Promise<File> {
   let image: ImageBitmap | undefined;
   try {
     // imageOrientation: 'from-image' 確保套用 EXIF 旋轉，避免手機照片被轉向
@@ -22,7 +20,7 @@ async function compressImage(
 
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context) return { file };
+    if (!context) return file;
 
     const maxWidth = 1920;
     const maxHeight = 1920;
@@ -40,30 +38,28 @@ async function compressImage(
     let blob = await encode('image/webp', 0.82);
     if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.85);
 
-    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') || blob.size >= file.size) return { file };
+    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') || blob.size >= file.size) return file;
 
     const compressedName = blob.type === 'image/webp' ? file.name.replace(/\.[^.]+$/, '.webp') : file.name;
-    return { file: new File([blob], compressedName, { type: blob.type }) };
+    return new File([blob], compressedName, { type: blob.type });
   } catch {
-    return { file, warning: '圖片壓縮失敗，已改用原始檔案。' };
+    return file;
   } finally {
     image?.close();
   }
 }
 
 // 根據媒體型態決定處理方式：圖片壓縮，影片維持原始品質
-async function compressMedia(
-  file: File,
-): Promise<{ file: File; warning?: string }> {
+async function compressMedia(file: File): Promise<File> {
   // 只壓縮 JPEG，保留 GIF、WebP、APNG、AVIF 等格式可能包含的動畫。
   if (file.type === 'image/jpeg') return compressImage(file);
-  return { file };
+  return file;
 }
 
 /** 上傳前先在瀏覽器壓縮；伺服器檢查的是實際收到的大小，呼叫端要用回傳的檔案做大小檢查。 */
 export async function prepareUploadFiles(files: File[]): Promise<File[]> {
   const prepared: File[] = [];
-  for (const file of files) prepared.push((await compressMedia(file)).file);
+  for (const file of files) prepared.push(await compressMedia(file));
   return prepared;
 }
 

@@ -1,4 +1,3 @@
-/** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === "production";
 
 // public/_headers 會由 Workers Static Assets 套用到靜態檔案；此處則保護 SSR 與 API 回應。

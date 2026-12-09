@@ -72,7 +72,6 @@ export function useMediaDragDrop({
   };
 
   return {
-    draggingItem,
     isDragging: Boolean(draggingItem),
     handleItemDragStart,
     handleItemDragEnd,

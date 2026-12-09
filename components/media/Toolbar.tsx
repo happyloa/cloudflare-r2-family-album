@@ -73,7 +73,7 @@ export function Toolbar({
               <button
                 type="button"
                 onClick={() => setNewMenuOpen((value) => !value)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary-700 px-4 py-2 text-sm font-semibold text-white shadow-md transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-200 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary-700 px-4 py-2 text-sm font-semibold text-white shadow-md transition-colors hover:bg-primary-600 cursor-pointer"
                 aria-haspopup="menu"
                 aria-expanded={newMenuOpen}
                 aria-controls={newMenuOpen ? newMenuId : undefined}
@@ -101,7 +101,7 @@ export function Toolbar({
                         setNewMenuOpen(false);
                         onPickUpload();
                       }}
-                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary-300 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-surface-100"
+                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-surface-100"
                     >
                       <span className="w-5 text-center text-base leading-none" aria-hidden>⬆️</span>上傳檔案
                     </button>
@@ -114,7 +114,7 @@ export function Toolbar({
                         setNewMenuOpen(false);
                         onCreateFolder();
                       }}
-                      className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary-300 cursor-pointer"
+                      className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 cursor-pointer"
                     >
                       <span className="w-5 text-center text-base leading-none" aria-hidden>📁</span>{canCreateFolder ? '建立資料夾' : '已達資料夾層數上限'}
                     </button>
@@ -125,7 +125,7 @@ export function Toolbar({
             <button
               type="button"
               onClick={onExitAdmin}
-              className="rounded-xl border border-surface-700 px-3 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300 cursor-pointer"
+              className="rounded-xl border border-surface-700 px-3 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-200 cursor-pointer"
             >
               退出管理
             </button>

@@ -215,7 +215,6 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   );
 
   return {
-    adminToken,
     adminTokenRef,
     isAdmin,
     validateAndApplyToken,

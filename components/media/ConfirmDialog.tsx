@@ -70,7 +70,7 @@ export function ConfirmDialog({
             type="button"
             onClick={handleCancel}
             disabled={submitting}
-            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
             {request.cancelLabel}
           </button>
@@ -78,7 +78,7 @@ export function ConfirmDialog({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={submitting}
-            className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+            className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
               request.danger
                 ? 'bg-red-700 ring-1 ring-red-400/40 hover:bg-red-600'
                 : 'bg-primary-700 ring-1 ring-primary-400/40 hover:bg-primary-600'

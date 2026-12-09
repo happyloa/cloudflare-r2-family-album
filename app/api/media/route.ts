@@ -65,7 +65,7 @@ function parseBatchItems(value: unknown): BatchItem[] | null {
 }
 
 // 驗證建立資料夾請求
-export function validateCreateFolder(prefix: string, name: string | undefined) {
+function validateCreateFolder(prefix: string, name: string | undefined) {
   if (!name || !sanitizeName(name) || isPeriodOnlyPathSegment(sanitizeName(name))) return "請輸入有效的資料夾名稱";
   if (hasPeriodOnlyPathSegment(prefix)) return "資料夾路徑無效";
 
@@ -81,7 +81,7 @@ export function validateCreateFolder(prefix: string, name: string | undefined) {
 }
 
 // 驗證重新命名資料夾請求
-export function validateRenameFolder(
+function validateRenameFolder(
   isFolder: boolean | undefined,
   newName: string,
 ) {
@@ -97,7 +97,7 @@ export function validateRenameFolder(
 }
 
 // 驗證移動項目請求 (包含深度檢查)
-export function validateMoveTarget(
+function validateMoveTarget(
   targetPrefix: string,
   isFolder: boolean | undefined,
 ) {
@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
     const limit = limitParam === null ? 200 : Number(limitParam);
     if (
       limitParam !== null &&
-      (!/^\d+$/.test(limitParam) || !Number.isInteger(limit ?? Number.NaN) || (limit ?? 0) < 1 || (limit ?? 201) > 200)
+      (!/^\d+$/.test(limitParam) || limit < 1 || limit > 200)
     ) {
       return NextResponse.json(
         { error: "每頁數量必須是 1 到 200", code: "INVALID_LIMIT" },

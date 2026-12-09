@@ -4,7 +4,6 @@ import { timingSafeEqual as compareBuffers } from 'node:crypto';
 // ── 設定常數 ──
 
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 分鐘
-const RATE_LIMIT_WINDOW_SECONDS = Math.ceil(RATE_LIMIT_WINDOW_MS / 1000);
 const RATE_LIMIT_KEY_PREFIX = "admin-failure";
 
 const DEFAULT_MAX_FAILURES = 5;
@@ -60,7 +59,7 @@ function increment(key: string): number {
     if (store.size >= MAX_TRACKED_IPS) return MAX_FAILURES;
     store.set(key, {
       count: 1,
-      expiresAt: now + RATE_LIMIT_WINDOW_SECONDS * 1000,
+      expiresAt: now + RATE_LIMIT_WINDOW_MS,
     });
     return 1;
   }

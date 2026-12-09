@@ -108,13 +108,11 @@ export function useSelection(orderedIds: SelectionId[]) {
   );
 
   return {
-    selected,
     selectedCount: selected.size,
     selectedItems,
     selectionMode: selected.size > 0,
     isSelected,
     toggle,
-    selectOnly,
     selectAll,
     clear,
     handleClick

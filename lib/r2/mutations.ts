@@ -77,7 +77,6 @@ function buildUniqueFileNameForConflict(
   return buildUniqueFileName(baseName, extension, existingNames);
 }
 
-// 列出既有檔名集合 (用於檢查衝突)
 function normalizeStoredKey(key: string, label: string) {
   const normalized = normalizePath(key);
   if (!normalized) {
@@ -170,6 +169,7 @@ async function assertFileDestinationDoesNotConflictWithFolder(key: string) {
   }
 }
 
+// 列出既有檔名集合（用於檢查衝突）
 async function listExistingFileNames(
   prefix: string,
   options: { excludeKey?: string } = {},
@@ -240,10 +240,6 @@ async function listDissolveDestinations(parent: string, targetKeys: string[]) {
 // 驗證並清理單一上傳檔名，回傳清理後的檔名（不含時間戳記前綴）
 function resolveUploadFileName(file: File) {
   const sanitizedFileName = normalizeNewName(file.name, "file name");
-
-  if (!sanitizedFileName) {
-    throw new Error("Invalid file name");
-  }
 
   if (sanitizedFileName.startsWith("..")) {
     throw new Error("檔案名稱包含無效路徑片段");

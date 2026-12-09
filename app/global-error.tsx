@@ -7,7 +7,7 @@ type GlobalErrorProps = {
   reset: () => void;
 };
 
-/** 根 layout 發生錯誤時的獨立文件；global CSS 不會在此 fallback 中載入。 */
+/** 根 layout 發生錯誤時的獨立文件；global CSS 不會在此 fallback 中載入，所以色碼直接寫死，對應 globals.css 的 surface／primary 色票。 */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
     console.error('Global rendering failed', {
@@ -21,8 +21,8 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
         style={{
           margin: 0,
           minHeight: '100vh',
-          background: '#09090b',
-          color: '#f4f4f5',
+          background: '#101315',
+          color: '#e8ece9',
           fontFamily: 'system-ui, sans-serif',
         }}
       >
@@ -42,14 +42,14 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               width: 'min(100%, 480px)',
               border: '1px solid rgba(248, 113, 113, 0.35)',
               borderRadius: '24px',
-              background: '#18181b',
+              background: '#191e20',
               padding: '32px',
               textAlign: 'center',
             }}
           >
             <p aria-hidden style={{ fontSize: '36px', margin: '0 0 12px' }}>⚠️</p>
             <h1 id="global-error-title" style={{ fontSize: '20px', margin: 0 }}>相簿暫時無法開啟</h1>
-            <p style={{ color: '#d4d4d8', lineHeight: 1.6, margin: '12px 0 24px' }}>
+            <p style={{ color: '#c0cacc', lineHeight: 1.6, margin: '12px 0 24px' }}>
               請稍後再試，或重新整理頁面。
             </p>
             <button
@@ -58,8 +58,8 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               style={{
                 border: 0,
                 borderRadius: '999px',
-                background: '#a3e635',
-                color: '#18181b',
+                background: '#87b4a1',
+                color: '#101315',
                 cursor: 'pointer',
                 fontSize: '14px',
                 fontWeight: 700,

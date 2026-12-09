@@ -1,7 +1,6 @@
 node_modules
 .next
 next-env.d.ts
-.vercel
 .vinext
 .wrangler
 dist
@@ -11,6 +10,4 @@ worker-configuration.d.ts
 !.dev.vars.example
 *.log
 .cache
-out
-coverage
 tsconfig.tsbuildinfo

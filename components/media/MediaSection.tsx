@@ -119,7 +119,7 @@ export function MediaSection({
         </div>
       </div>
 
-      {files.length === 0 && allFilesCount > 0 && (
+      {files.length === 0 && (
         <div className="rounded-2xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-100">
           {searchQuery.trim()
             ? `沒有找到包含「${searchQuery.trim()}」的媒體，請換個關鍵字或清除搜尋。`

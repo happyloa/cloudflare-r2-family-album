@@ -120,7 +120,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   });
 
   // 選取項目順序：資料夾在前、檔案在後（供範圍選取）。
-  // 用「已篩選的完整清單」而非僅可見清單，避免排序/捲動重設 visibleCount 時誤清選取。
+  // 用「已篩選的完整清單」而非僅已載入的部分，範圍選取才不會漏掉項目。
   const orderedIds = useMemo(
     () => [
       ...filteredFolders.map((folder) => makeSelectionId(folder.key, true)),

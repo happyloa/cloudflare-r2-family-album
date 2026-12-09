@@ -82,13 +82,13 @@ export function FolderGrid({
   if (!folders.length) return null;
 
   // 搜尋時顯示所有符合的群組，不更動原本的收合偏好。
-  const isGroupExpanded = (year: string, _index: number) =>
+  const isGroupExpanded = (year: string) =>
     searching || (collapsedGroups[year] !== undefined ? !collapsedGroups[year] : true);
-  const toggleGroup = (year: string, index: number) =>
-    setCollapsedGroups((prev) => ({ ...prev, [year]: isGroupExpanded(year, index) }));
+  const toggleGroup = (year: string) =>
+    setCollapsedGroups((prev) => ({ ...prev, [year]: isGroupExpanded(year) }));
 
   // 全部展開 / 全部收合
-  const allExpanded = sortedYears.every((year, index) => isGroupExpanded(year, index));
+  const allExpanded = sortedYears.every((year) => isGroupExpanded(year));
   const toggleAll = () => {
     const next: Record<string, boolean> = {};
     sortedYears.forEach((year) => {
@@ -263,14 +263,14 @@ export function FolderGrid({
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{folders.map(renderCard)}</div>
       ) : (
         <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6 lg:grid-cols-3">
-          {sortedYears.map((year, index) => {
+          {sortedYears.map((year) => {
             const groupFolders = groupedFolders[year];
-            const expanded = isGroupExpanded(year, index);
+            const expanded = isGroupExpanded(year);
             return (
               <div key={year} className="min-w-0 space-y-2">
                 <button
                   type="button"
-                  onClick={() => toggleGroup(year, index)}
+                  onClick={() => toggleGroup(year)}
                   aria-expanded={expanded}
                   disabled={searching}
                   className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-1 text-left text-surface-400 transition-colors hover:text-primary-200"
