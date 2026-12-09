@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getBaseName,
   getDepth,
+  getParentPath,
+  getPathSegments,
+  getPathTrail,
   hasPeriodOnlyPathSegment,
   isPeriodOnlyPathSegment,
   sanitizeName,
@@ -34,5 +38,18 @@ describe('path helpers', () => {
   it('counts only non-empty path segments', () => {
     expect(getDepth('/2026//summer/')).toBe(2);
     expect(getDepth('')).toBe(0);
+  });
+
+  it('splits a stored key into its folder and name without rewriting empty segments', () => {
+    expect([getParentPath('2026/summer/a.jpg'), getBaseName('2026/summer/a.jpg')]).toEqual(['2026/summer', 'a.jpg']);
+    expect([getParentPath('a.jpg'), getBaseName('a.jpg')]).toEqual(['', 'a.jpg']);
+    expect([getParentPath('trip/'), getBaseName('trip/')]).toEqual(['trip', '']);
+    expect([getParentPath('a//b.jpg'), getBaseName('a//b.jpg')]).toEqual(['a/', 'b.jpg']);
+  });
+
+  it('builds breadcrumbs from the non-empty segments', () => {
+    expect(getPathSegments('/2026//summer/')).toEqual(['2026', 'summer']);
+    expect(getPathTrail('2026/summer')).toEqual([{ label: '2026', key: '2026' }, { label: 'summer', key: '2026/summer' }]);
+    expect(getPathTrail('')).toEqual([]);
   });
 });

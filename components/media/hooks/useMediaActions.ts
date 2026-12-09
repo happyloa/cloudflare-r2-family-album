@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 
-import { getDepth, normalizePath, sanitizeName } from '@/lib/path';
+import { getBaseName, getDepth, getPathSegments, normalizePath, sanitizeName } from '@/lib/path';
 import { FolderItem, MediaFile, MediaTarget, MessageTone } from "../types";
-
-type BatchItem = MediaTarget;
+import type { ConfirmFn } from './useDialogs';
 
 type UseMediaActionsProps = {
   authorizedFetch: (
@@ -12,10 +11,10 @@ type UseMediaActionsProps = {
     init?: RequestInit,
   ) => Promise<Response>;
   requestAdminToken: (promptMessage?: string) => Promise<boolean>;
-  confirm: (options: { title?: string; message: string; confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
+  confirm: ConfirmFn;
   pushMessage: (text: string, tone: MessageTone) => void;
   loadMedia: (prefix?: string, options?: { silent?: boolean }) => Promise<void>;
-  removeLocalItems: (items: BatchItem[]) => void;
+  removeLocalItems: (items: MediaTarget[]) => void;
   upsertLocalItems: (items: { files?: MediaFile[]; folders?: FolderItem[]; prefix?: string }) => void;
   currentPrefix: string;
   onTrashChanged?: () => void;
@@ -30,14 +29,8 @@ async function describeActionFailure(response: Response, fallback: string) {
   return fallback;
 }
 
-function getParentPrefix(key: string) {
-  const parts = normalizePath(key).split("/").filter(Boolean);
-  parts.pop();
-  return parts.join("/");
-}
-
-function isAlreadyInTargetParent(item: BatchItem, targetPrefix: string) {
-  return getParentPrefix(item.key) === normalizePath(targetPrefix);
+function isAlreadyInTargetParent(item: MediaTarget, targetPrefix: string) {
+  return getPathSegments(normalizePath(item.key)).slice(0, -1).join("/") === normalizePath(targetPrefix);
 }
 
 function readConfirmedRename(data: unknown, isFolder: boolean): string | null {
@@ -63,7 +56,7 @@ function readConfirmedRename(data: unknown, isFolder: boolean): string | null {
     return null;
   }
 
-  return value.key.split("/").pop() ?? value.key;
+  return getBaseName(value.key);
 }
 
 /**
@@ -174,9 +167,9 @@ export function useMediaActions({
   // 單筆、批次與拖曳共用同一個移動流程。
   // onCompleted 會在每一批成功後收到已移走的項目，讓呼叫端在部分失敗時更新待移動清單。
   const handleMove = async (
-    items: BatchItem[],
+    items: MediaTarget[],
     targetPrefix: string,
-    onCompleted?: (moved: BatchItem[]) => void,
+    onCompleted?: (moved: MediaTarget[]) => void,
   ): Promise<boolean> => {
     if (items.length === 0) return false;
     if (items.length > MAX_BATCH_ITEMS) {
@@ -230,7 +223,7 @@ export function useMediaActions({
   };
 
   // 確認後立即送出：媒體移入垃圾桶（保留期內可還原），資料夾解散後內容上移一層。
-  const handleDelete = async (items: BatchItem[]) => {
+  const handleDelete = async (items: MediaTarget[]) => {
     if (items.length === 0) return;
     if (items.length > MAX_BATCH_ITEMS) {
       pushMessage(`每批最多刪除 ${MAX_BATCH_ITEMS} 個項目，請分批操作。`, 'error');

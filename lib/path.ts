@@ -39,6 +39,16 @@ export const sanitizePath = (value: string) =>
     .filter(Boolean)
     .join("/");
 
+// 非空的路徑片段
+export const getPathSegments = (path: string) => path.split("/").filter(Boolean);
+
 // 計算路徑深度
-export const getDepth = (path: string) =>
-  path ? path.split("/").filter(Boolean).length : 0;
+export const getDepth = (path: string) => getPathSegments(path).length;
+
+// 麵包屑：每一層的名稱與到該層為止的路徑
+export const getPathTrail = (path: string) =>
+  getPathSegments(path).map((label, index, parts) => ({ label, key: parts.slice(0, index + 1).join("/") }));
+
+// key 最後一段的名稱，以及它所在的資料夾。照字串切、不略過空片段，既有的 key 才不會被悄悄改寫。
+export const getBaseName = (key: string) => key.slice(key.lastIndexOf("/") + 1);
+export const getParentPath = (key: string) => key.slice(0, Math.max(0, key.lastIndexOf("/")));

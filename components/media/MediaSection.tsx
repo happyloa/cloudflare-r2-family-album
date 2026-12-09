@@ -3,11 +3,10 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef } from 'react';
 import { getMediaName } from '@/lib/media-name';
 
-import { ContextTarget } from './hooks/useContextMenu';
 import { useLongPress } from './hooks/useLongPress';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
 import { MediaThumbnail } from './MediaThumbnail';
-import { MediaFile } from './types';
+import { MediaFile, MediaTarget } from './types';
 
 type ItemModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
 
@@ -49,7 +48,7 @@ export function MediaSection({
   selectionMode: boolean;
   onItemClick: (id: SelectionId, modifiers: ItemModifiers) => void;
   onToggleSelect: (id: SelectionId) => void;
-  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: ContextTarget) => void;
+  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: MediaTarget) => void;
   onDragStart?: (file: MediaFile, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
 }) {

@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
 
-export type ContextTarget = { key: string; isFolder: boolean };
+import type { MediaTarget } from '../types';
 
 type ContextMenuState = {
   open: boolean;
   x: number;
   y: number;
-  target: ContextTarget | null;
+  target: MediaTarget | null;
 };
 
 const CLOSED: ContextMenuState = { open: false, x: 0, y: 0, target: null };
@@ -18,7 +18,7 @@ export function useContextMenu() {
   const [state, setState] = useState<ContextMenuState>(CLOSED);
 
   const openMenu = useCallback(
-    (event: { clientX: number; clientY: number; preventDefault: () => void; currentTarget?: unknown }, target: ContextTarget) => {
+    (event: { clientX: number; clientY: number; preventDefault: () => void; currentTarget?: unknown }, target: MediaTarget) => {
       event.preventDefault();
       let { clientX: x, clientY: y } = event;
       // 鍵盤啟動按鈕時 click 的座標是 (0, 0)，改用按鈕左下角當錨點。

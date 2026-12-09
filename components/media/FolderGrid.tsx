@@ -2,10 +2,9 @@
 
 import { type DragEvent, type KeyboardEvent, type MouseEvent, useEffect, useMemo, useState } from 'react';
 
-import { ContextTarget } from './hooks/useContextMenu';
 import { useLongPress } from './hooks/useLongPress';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
-import { FolderItem } from './types';
+import { FolderItem, MediaTarget } from './types';
 
 type ItemModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
 
@@ -41,7 +40,7 @@ export function FolderGrid({
   selectionMode: boolean;
   onItemClick: (id: SelectionId, modifiers: ItemModifiers) => void;
   onToggleSelect: (id: SelectionId) => void;
-  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: ContextTarget) => void;
+  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: MediaTarget) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {

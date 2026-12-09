@@ -5,11 +5,11 @@ import { createPortal } from 'react-dom';
 import type { TrashMedia } from '@/lib/r2/trash';
 import { MAX_BATCH_ITEMS, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 import { getMediaName } from '@/lib/media-name';
+import type { ConfirmFn } from './hooks/useDialogs';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { MediaThumbnail } from './MediaThumbnail';
 import { MediaPreviewModal } from './MediaPreviewModal';
 
-type Confirm = (options: { title?: string; message: string; confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
 type ListingResponse = { error?: string; files: TrashMedia[]; nextCursor: string | null; retentionDays: number };
 type ActionResponse = { error?: string; completedKeys: string[]; failures: { key: string; error: string }[] };
 
@@ -28,7 +28,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
   authorizedFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onClose: () => void;
   onChanged: () => void;
-  confirm: Confirm;
+  confirm: ConfirmFn;
 }) {
   const [files, setFiles] = useState<TrashMedia[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());

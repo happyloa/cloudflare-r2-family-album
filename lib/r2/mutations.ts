@@ -1,7 +1,7 @@
 import { MAX_FOLDER_DEPTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from "@/lib/constants";
 import type { ValidatedUploadFile } from "@/lib/upload/media-validation";
 
-import { getDepth, hasPeriodOnlyPathSegment, isPeriodOnlyPathSegment, normalizePath, sanitizeName } from "../path";
+import { getBaseName, getDepth, getParentPath, hasPeriodOnlyPathSegment, isPeriodOnlyPathSegment, normalizePath, sanitizeName } from "../path";
 
 import {
   FolderItem,
@@ -183,7 +183,7 @@ type ExistingNames = Set<string> & { folderNames?: Set<string> };
 
 async function assertFileDestinationDoesNotConflictWithFolder(key: string, existingNames?: ExistingNames) {
   const conflicts = existingNames?.folderNames
-    ? existingNames.folderNames.has(key.split("/").pop() ?? "")
+    ? existingNames.folderNames.has(getBaseName(key))
     : await prefixHasObjects(key);
   if (conflicts) {
     throw new R2ActionError("目的地已有同名資料夾，請選擇其他名稱或位置。", 409);
@@ -199,7 +199,7 @@ async function listExistingFileNames(
   const folderKey = buildFolderKey(normalizedPrefix);
   const { keys, folders } = await listDirectEntries(normalizedPrefix);
   const existingNames: ExistingNames = new Set<string>();
-  existingNames.folderNames = new Set(folders.map(folder => folder.split("/").pop() ?? ""));
+  existingNames.folderNames = new Set(folders.map(folder => getBaseName(folder)));
 
   for (const key of keys) {
     if (options.excludeKey && key === options.excludeKey) continue;
@@ -226,10 +226,9 @@ async function listDissolveDestinations(parent: string, targetKeys: string[]) {
       if (isTrashPath(key)) continue;
       existingKeys.add(key);
       if (key.endsWith("/")) continue;
-      const segments = key.split("/");
-      const name = segments.pop();
+      const name = getBaseName(key);
       if (!name) continue;
-      const folderPath = segments.join("/");
+      const folderPath = getParentPath(key);
       const names = existingNamesByFolder.get(folderPath) ?? new Set<string>();
       names.add(name);
       existingNamesByFolder.set(folderPath, names);
@@ -245,7 +244,7 @@ async function listDissolveDestinations(parent: string, targetKeys: string[]) {
 
   const targetFolders = new Set<string>();
   for (const targetKey of targetKeys) {
-    const folder = targetKey.endsWith("/") ? targetKey.slice(0, -1) : targetKey.split("/").slice(0, -1).join("/");
+    const folder = getParentPath(targetKey);
     if (!folder || folder === parent) continue;
     // 父層沒有這個子資料夾時，底下不會有既有檔名或標記，不必再列。
     const child = `${parentKey}${folder.slice(parentKey.length).split("/")[0]}`;
@@ -367,10 +366,8 @@ async function relocateFile(sourceKey: string, targetKey: string, existingNames?
 // 重新命名檔案
 export async function renameFile(key: string, newName: string) {
   const normalizedKey = normalizeStoredKey(key);
-  const parts = normalizedKey.split("/");
-  const parent = parts.slice(0, -1).join("/");
-
-  const currentName = parts[parts.length - 1] ?? "";
+  const parent = getParentPath(normalizedKey);
+  const currentName = getBaseName(normalizedKey);
   const extension = extractExtension(currentName);
   const sanitizedNewName = normalizeNewName(newName);
   const baseName = removeTrailingExtension(sanitizedNewName, extension);
@@ -389,8 +386,7 @@ export async function renameFile(key: string, newName: string) {
 // 重新命名資料夾 (遞迴移動所有子項目)
 export async function renameFolder(key: string, newName: string, budget?: CopyBudget) {
   const normalizedKey = normalizeStoredKey(key);
-  const parts = normalizedKey.split("/");
-  const parent = parts.slice(0, -1).join("/");
+  const parent = getParentPath(normalizedKey);
   const parentPrefix = normalizeStoredPrefix(parent);
   const normalizedName = normalizeNewName(newName);
   const newFolderPath = parent
@@ -400,7 +396,7 @@ export async function renameFolder(key: string, newName: string, budget?: CopyBu
   if (newFolderPath === normalizedKey) {
     return {
       key: newFolderPath,
-      name: newFolderPath.split("/").pop() || newFolderPath,
+      name: normalizedName,
     } satisfies FolderItem;
   }
 
@@ -423,7 +419,7 @@ export async function renameFolder(key: string, newName: string, budget?: CopyBu
   clearUsageCache();
   return {
     key: newFolderPath,
-    name: newFolderPath.split("/").pop() || newFolderPath,
+    name: normalizedName,
   } satisfies FolderItem;
 }
 
@@ -432,11 +428,11 @@ export async function renameFolder(key: string, newName: string, budget?: CopyBu
 // 移動檔案
 export async function moveFile(key: string, targetPrefix: string, options: { existingNames?: Set<string> } = {}) {
   const normalizedKey = normalizeStoredKey(key);
-  const filename = normalizedKey.split("/").pop();
+  const filename = getBaseName(normalizedKey);
   if (!filename) throw new Error("Invalid file name");
 
   const safeTargetPrefix = normalizeStoredPrefix(targetPrefix);
-  if (normalizedKey.split('/').slice(0, -1).join('/') === safeTargetPrefix) {
+  if (getParentPath(normalizedKey) === safeTargetPrefix) {
     return relocateFile(normalizedKey, normalizedKey);
   }
   const existingNames = options.existingNames ?? await listExistingFileNames(safeTargetPrefix, {
@@ -455,11 +451,11 @@ export async function moveFile(key: string, targetPrefix: string, options: { exi
 // 移動資料夾
 export async function moveFolder(key: string, targetPrefix: string, budget?: CopyBudget) {
   const normalizedKey = normalizeStoredKey(key);
-  const folderName = normalizedKey.split("/").pop();
+  const folderName = getBaseName(normalizedKey);
   if (!folderName) throw new Error("Invalid folder");
 
   const safeTargetPrefix = normalizeStoredPrefix(targetPrefix);
-  const parent = normalizedKey.split("/").slice(0, -1).join("/");
+  const parent = getParentPath(normalizedKey);
 
   if (safeTargetPrefix === parent) {
     return {
@@ -485,10 +481,7 @@ export async function moveFolder(key: string, targetPrefix: string, budget?: Cop
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
   chargeCopyBudget(keys.length, budget);
   const destinationKeys = keys.map(sourceKey => swapKeyPrefix(sourceKey, sourcePrefix, targetPrefixKey));
-  if (getDepth(targetFolderPath) > MAX_FOLDER_DEPTH || destinationKeys.some(targetKey => {
-    const folderPath = targetKey.endsWith('/') ? targetKey : targetKey.split('/').slice(0, -1).join('/');
-    return getDepth(folderPath) > MAX_FOLDER_DEPTH;
-  })) {
+  if (getDepth(targetFolderPath) > MAX_FOLDER_DEPTH || destinationKeys.some(targetKey => getDepth(getParentPath(targetKey)) > MAX_FOLDER_DEPTH)) {
     throw new R2ActionError("移動後的子資料夾會超過兩層，請選擇較淺的目標位置。");
   }
 
@@ -501,7 +494,7 @@ export async function moveFolder(key: string, targetPrefix: string, budget?: Cop
   clearUsageCache();
   return {
     key: targetFolderPath,
-    name: targetFolderPath.split("/").pop() || targetFolderPath,
+    name: folderName,
   } satisfies FolderItem;
 }
 
@@ -511,7 +504,7 @@ export async function moveFolder(key: string, targetPrefix: string, budget?: Cop
 // 再移除原本的資料夾與其標記。內容不會被刪除，較安全。
 async function dissolveFolder(folderKey: string, budget: CopyBudget) {
   const normalizedKey = normalizeStoredKey(folderKey);
-  const parent = normalizedKey.split("/").slice(0, -1).join("/");
+  const parent = getParentPath(normalizedKey);
 
   const sourcePrefix = buildFolderKey(normalizedKey); // 例如 "trip/"
   const targetPrefixKey = buildFolderKey(parent); // 父層 "" 或 "2024/"
@@ -544,10 +537,9 @@ async function dissolveFolder(folderKey: string, budget: CopyBudget) {
       continue;
     }
 
-    const segments = mappedKey.split("/");
-    const fileName = segments.pop();
+    const fileName = getBaseName(mappedKey);
     if (!fileName) continue;
-    const targetFolder = segments.join("/");
+    const targetFolder = getParentPath(mappedKey);
     const existingNames = existingNamesByFolder.get(targetFolder) ?? new Set<string>();
     const resolvedName = buildUniqueFileNameForConflict(fileName, existingNames);
     existingNames.add(resolvedName);

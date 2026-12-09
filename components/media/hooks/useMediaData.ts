@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMediaName } from '@/lib/media-name';
 
 import { sanitizePath } from '@/lib/path';
-import { FolderItem, MediaFile, MediaResponse, MessageTone } from '../types';
+import { FolderItem, MediaFile, MediaResponse, MediaTarget, MessageTone } from '../types';
 
 type FilterOption = 'all' | 'image' | 'video';
 export type SortKey = 'name' | 'date' | 'size';
@@ -242,7 +242,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
 
   // ── 樂觀更新用的本地 mutators ──
   // 從目前清單移除指定項目（移動/刪除後立即反映，再背景對帳）
-  const removeLocalItems = useCallback((items: { key: string; isFolder: boolean }[]) => {
+  const removeLocalItems = useCallback((items: MediaTarget[]) => {
     const fileKeys = new Set(items.filter((i) => !i.isFolder).map((i) => i.key));
     const folderKeys = new Set(items.filter((i) => i.isFolder).map((i) => i.key));
     if (fileKeys.size) setFiles((prev) => prev.filter((f) => !fileKeys.has(f.key)));

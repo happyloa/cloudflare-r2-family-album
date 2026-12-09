@@ -3,7 +3,7 @@
 import type { FormEvent } from 'react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { getMediaName } from '@/lib/media-name';
-import { sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
+import { getBaseName, sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
 import { MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
 import type { MediaTarget } from './types';
 
@@ -28,7 +28,7 @@ export function RenameModal({
 
   const currentName = useMemo(() => {
     if (!target) return '';
-    return target.isFolder ? target.key.split('/').pop() ?? target.key : getMediaName(target.key);
+    return target.isFolder ? getBaseName(target.key) : getMediaName(target.key);
   }, [target]);
 
   const { baseName, extension } = useMemo(() => {

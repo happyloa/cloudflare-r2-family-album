@@ -1,10 +1,8 @@
 import { DragEvent, useState } from 'react';
 
 import { MAX_FOLDER_DEPTH } from '@/lib/constants';
-import { getDepth, sanitizePath } from '@/lib/path';
+import { getDepth, getParentPath, sanitizePath } from '@/lib/path';
 import { MediaTarget, MessageTone } from '../types';
-
-type DragItem = { key: string; isFolder: boolean };
 
 type UseMediaDragDropProps = {
   isAdmin: boolean;
@@ -24,10 +22,10 @@ export function useMediaDragDrop({
   pushMessage,
   handleMove
 }: UseMediaDragDropProps) {
-  const [draggingItem, setDraggingItem] = useState<DragItem | null>(null);
+  const [draggingItem, setDraggingItem] = useState<MediaTarget | null>(null);
 
   // 開始拖曳
-  const handleItemDragStart = (item: DragItem, event: DragEvent<HTMLElement>) => {
+  const handleItemDragStart = (item: MediaTarget, event: DragEvent<HTMLElement>) => {
     if (!isAdmin) return;
     event.dataTransfer.effectAllowed = 'move';
     // 延遲更新狀態，避免因 React 重新渲染導致 DOM 變更而中斷原生拖曳
@@ -57,7 +55,7 @@ export function useMediaDragDrop({
     }
 
     // 已在此位置（目標等於目前所在的父層）
-    const currentParent = item.key.split('/').slice(0, -1).join('/');
+    const currentParent = getParentPath(item.key);
     if (sanitizedTarget === currentParent) {
       pushMessage(item.isFolder ? '資料夾已在此位置' : '媒體已在此資料夾', 'info');
       return;

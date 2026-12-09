@@ -1,6 +1,6 @@
 import { env as workerEnv } from "cloudflare:workers";
 
-import { normalizePath, trimTrailingSlashes } from "../path";
+import { getBaseName, normalizePath, trimTrailingSlashes } from "../path";
 
 // ── 型別 ──
 
@@ -131,7 +131,7 @@ export async function listPage(
 
   const folders = result.delimitedPrefixes.map((prefixKey) => {
     const key = prefixKey.replace(/\/$/, "");
-    return { key, name: key.split("/").pop() ?? key } satisfies FolderItem;
+    return { key, name: getBaseName(key) } satisfies FolderItem;
   });
   const contents = result.objects
     .filter((object) => options.includePrefixObject || object.key !== prefix)

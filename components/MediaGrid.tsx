@@ -34,8 +34,8 @@ import { PasswordPromptModal } from './media/PasswordPromptModal';
 import { SelectionToolbar } from './media/SelectionToolbar';
 import { Toolbar } from './media/Toolbar';
 import { TrashPanel } from './media/TrashPanel';
-import { getDepth } from '@/lib/path';
-import { MediaFile } from './media/types';
+import { getDepth, getPathSegments, getPathTrail } from '@/lib/path';
+import { MediaFile, MediaTarget } from './media/types';
 
 type Breadcrumb = { label: string; key: string };
 
@@ -144,7 +144,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   });
 
   const [preview, setPreview] = useState<PreviewState>({ media: null, trigger: null });
-  const [moveItems, setMoveItems] = useState<{ key: string; isFolder: boolean }[] | null>(null);
+  const [moveItems, setMoveItems] = useState<MediaTarget[] | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
@@ -164,18 +164,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   const depth = Math.min(getDepth(currentPrefix), MAX_FOLDER_DEPTH);
 
-  const breadcrumbTrail: Breadcrumb[] = useMemo(() => {
-    const parts = currentPrefix.split('/').filter(Boolean);
-    const nested = parts.map((part, index, arr) => ({ label: part, key: arr.slice(0, index + 1).join('/') }));
-    return [{ label: '根目錄', key: '' }, ...nested];
-  }, [currentPrefix]);
+  const breadcrumbTrail: Breadcrumb[] = useMemo(() => [{ label: '根目錄', key: '' }, ...getPathTrail(currentPrefix)], [currentPrefix]);
 
-  const parentPrefix = useMemo(() => {
-    if (!currentPrefix) return null;
-    const parts = currentPrefix.split('/').filter(Boolean);
-    parts.pop();
-    return parts.join('/');
-  }, [currentPrefix]);
+  const parentPrefix = currentPrefix ? getPathSegments(currentPrefix).slice(0, -1).join('/') : null;
 
   const handleEnterFolder = (folderKey: string) => {
     if (getDepth(folderKey) > MAX_FOLDER_DEPTH) {
@@ -187,10 +178,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   };
 
   const handleBack = () => {
-    if (!currentPrefix) return;
-    const parts = currentPrefix.split('/').filter(Boolean);
-    parts.pop();
-    setCurrentPrefix(parts.join('/'));
+    if (parentPrefix !== null) setCurrentPrefix(parentPrefix);
   };
 
   const handleClearAdminToken = () => {
@@ -199,7 +187,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   };
 
   // 開啟移動目的地選擇器（單一或批次共用）
-  const openMove = async (items: { key: string; isFolder: boolean }[]) => {
+  const openMove = async (items: MediaTarget[]) => {
     if (items.length === 0) return;
     const allowed = await requestAdminToken('請輸入管理密碼以移動項目');
     if (!allowed) return;
@@ -223,7 +211,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   };
 
   // 右鍵 / 溢位選單：開啟（資料夾進入、檔案預覽）
-  const openTarget = (target: { key: string; isFolder: boolean }) => {
+  const openTarget = (target: MediaTarget) => {
     if (target.isFolder) {
       handleEnterFolder(target.key);
       return;

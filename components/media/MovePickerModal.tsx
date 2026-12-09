@@ -4,8 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
-import { getDepth } from '@/lib/path';
-import { FolderItem, MediaResponse } from './types';
+import { getDepth, getPathTrail } from '@/lib/path';
+import { FolderItem, MediaResponse, MediaTarget } from './types';
 
 
 const FOLDER_PAGE_SIZE = 100;
@@ -32,7 +32,7 @@ export function MovePickerModal({
   onConfirm
 }: {
   open: boolean;
-  items: { key: string; isFolder: boolean }[];
+  items: MediaTarget[];
   startPrefix: string;
   maxDepth: number;
   onCancel: () => void;
@@ -150,13 +150,7 @@ export function MovePickerModal({
     void loadFolders(browsePrefix);
   }, [browsePrefix, loadFolders, open, startPrefix]);
 
-  const trail = useMemo(() => {
-    const parts = browsePrefix.split('/').filter(Boolean);
-    return [
-      { label: '根目錄', key: '' },
-      ...parts.map((part, index, arr) => ({ label: part, key: arr.slice(0, index + 1).join('/') }))
-    ];
-  }, [browsePrefix]);
+  const trail = useMemo(() => [{ label: '根目錄', key: '' }, ...getPathTrail(browsePrefix)], [browsePrefix]);
 
   if (!open) return null;
 

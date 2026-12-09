@@ -6,14 +6,11 @@ import {
   MAX_ADMIN_TOKEN_LENGTH,
 } from "../constants";
 import { MessageTone } from "../types";
+import type { OpenPasswordFn } from "./useDialogs";
 
 type UseAdminAuthProps = {
   pushMessage: (text: string, tone: MessageTone) => void;
-  openPassword: (opts: {
-    title?: string;
-    message?: string;
-    onSubmit: (value: string) => Promise<boolean>;
-  }) => Promise<boolean>;
+  openPassword: OpenPasswordFn;
 };
 
 /**

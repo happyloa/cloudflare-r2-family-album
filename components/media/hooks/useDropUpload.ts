@@ -9,13 +9,7 @@ import {
 
 import { BUCKET_LIMIT_BYTES } from '@/lib/constants';
 import { MediaFile, MessageTone } from '../types';
-
-type ConfirmFn = (opts: {
-  title?: string;
-  message: string;
-  confirmLabel?: string;
-  danger?: boolean;
-}) => Promise<boolean>;
+import type { ConfirmFn } from './useDialogs';
 
 // 整批被拒時列出前幾個未通過檢查的檔案與原因，使用者才知道要拿掉哪個檔案。
 function describeUploadFailure(response: UploadResult) {
