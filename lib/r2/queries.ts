@@ -24,7 +24,7 @@ export function clearUsageCache() {
 }
 
 // 取得媒體列表 (包含資料夾與檔案)
-export type ListMediaOptions = {
+type ListMediaOptions = {
   cursor?: string;
   limit?: number;
 };

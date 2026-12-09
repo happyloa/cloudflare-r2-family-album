@@ -8,7 +8,7 @@ export type SelectionId = string;
 export const makeSelectionId = (key: string, isFolder: boolean): SelectionId =>
   `${isFolder ? 'd' : 'f'}::${key}`;
 
-export const parseSelectionId = (id: SelectionId): { key: string; isFolder: boolean } => {
+const parseSelectionId = (id: SelectionId): { key: string; isFolder: boolean } => {
   const isFolder = id.startsWith('d::');
   return { key: id.slice(3), isFolder };
 };

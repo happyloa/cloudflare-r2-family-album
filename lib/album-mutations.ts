@@ -23,7 +23,7 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
   }
 }
 
-export function isWriteRequest(request: Request): boolean {
+function isWriteRequest(request: Request): boolean {
   return !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
 }
 

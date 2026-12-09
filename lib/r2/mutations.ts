@@ -31,7 +31,7 @@ export type UploadFailure = {
   error: string;
 };
 
-export type UploadFilesResult = {
+type UploadFilesResult = {
   media: MediaFile[];
   failures: UploadFailure[];
 };
@@ -489,7 +489,7 @@ export async function moveFolder(key: string, targetPrefix: string) {
 
 // 解包資料夾：把整個子樹「上移一層」到父層（保留子資料夾結構、含重名自動編號），
 // 再移除原本的資料夾與其標記。內容不會被刪除，較安全。
-export async function dissolveFolder(folderKey: string) {
+async function dissolveFolder(folderKey: string) {
   const normalizedKey = normalizeStoredKey(folderKey, "folder key");
   const parent = normalizedKey.split("/").slice(0, -1).join("/");
 

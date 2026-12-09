@@ -1,4 +1,4 @@
-export type LimitedRequest = {
+type LimitedRequest = {
   request: Request;
   didExceedLimit: () => boolean;
 };

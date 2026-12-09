@@ -37,13 +37,13 @@ export class R2ActionError extends Error {
 // ── 設定 ──
 
 /** wrangler.jsonc 的 r2_buckets 綁定。本機開發與測試使用模擬 bucket，不會連到正式資料。 */
-export function getBucket(): R2Bucket {
+function getBucket(): R2Bucket {
   const bucket = (workerEnv as Partial<CloudflareEnv>).ALBUM_BUCKET;
   if (!bucket) throw new Error("缺少 R2 綁定 ALBUM_BUCKET，請確認 wrangler.jsonc 的 r2_buckets 設定");
   return bucket;
 }
 
-export function getPublicBase() {
+function getPublicBase() {
   const value = typeof process !== "undefined" ? process.env.R2_PUBLIC_BASE : undefined;
   if (!value) throw new Error("缺少環境變數 R2_PUBLIC_BASE（公開存取的基底 URL），請參考 .dev.vars.example");
   return value;
@@ -90,7 +90,7 @@ export function inferType(
 
 // ── 列表 ──
 
-export type ListPage = {
+type ListPage = {
   folders: FolderItem[];
   contents: {
     key: string;
