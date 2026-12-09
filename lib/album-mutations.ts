@@ -15,7 +15,10 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
 
   fetch(request: Request): Promise<Response> {
     const execute = () => handler.fetch(request, this.env, this.ctx);
-    return isWriteRequest(request) ? this.run(execute) : execute();
+    if (!isWriteRequest(request)) return execute();
+    // Every other write joins the queue synchronously, in arrival order.
+    if (!mayBePasswordCheck(request)) return this.run(execute);
+    return isPasswordCheck(request).then(skip => (skip ? execute() : this.run(execute)));
   }
 
   cleanup(): Promise<number> {
@@ -25,6 +28,23 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
 
 function isWriteRequest(request: Request): boolean {
   return !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+}
+
+// The admin password check writes nothing. Letting it skip the write queue keeps a slow upload
+// from holding it past the client's 10 second timeout.
+function mayBePasswordCheck(request: Request): boolean {
+  if (request.method !== 'POST' || new URL(request.url).pathname.replace(/[/]$/, '') !== '/api/media') return false;
+  const length = Number(request.headers.get('content-length'));
+  return length > 0 && length <= 256;
+}
+
+async function isPasswordCheck(request: Request): Promise<boolean> {
+  try {
+    const body: unknown = await request.clone().json();
+    return typeof body === 'object' && body !== null && (body as { action?: unknown }).action === 'validate';
+  } catch {
+    return false;
+  }
 }
 
 export function needsMutationCoordinator(request: Request): boolean {

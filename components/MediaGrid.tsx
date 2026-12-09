@@ -108,7 +108,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     removeLocalItems,
     upsertLocalItems,
     currentPrefix,
-    refreshUsage: usage.refresh,
     onTrashChanged: () => setTrashRevision(value => value + 1),
   });
 

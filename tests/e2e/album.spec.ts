@@ -339,6 +339,11 @@ test('long filenames and dialogs fit narrow and landscape viewports', async ({ p
   }
 });
 
+test('loads Noto Sans TC once the page is interactive', async ({ page }) => {
+  await fixture(page); await page.goto('/');
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(face => face.family.includes('Noto Sans TC')))).toBe(true);
+});
+
 test('desktop drag moves media to a folder', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '手機以觸控多選與移動視窗操作。');
   const state = await fixture(page); await page.goto('/'); await login(page);

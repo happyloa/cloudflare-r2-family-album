@@ -9,6 +9,8 @@ export type SortKey = 'name' | 'date' | 'size';
 export type SortDir = 'asc' | 'desc';
 
 const PAGE_SIZE = 48;
+// 排序時每次比較都呼叫 localeCompare(…, 'zh-Hant', …) 會重建 Collator，共用一個就好。
+const nameCollator = new Intl.Collator('zh-Hant', { numeric: true });
 
 function mergeItemsByKey<T extends { key: string }>(current: T[], incoming: T[]) {
   const seen = new Set(current.map((item) => item.key));
@@ -308,7 +310,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
         const tb = b.lastModified ? Date.parse(b.lastModified) : 0;
         return (ta - tb) * dir;
       }
-      return fileName(a).localeCompare(fileName(b), 'zh-Hant', { numeric: true }) * dir;
+      return nameCollator.compare(fileName(a), fileName(b)) * dir;
     });
     return sorted;
   }, [filteredFiles, sortKey, sortDir]);
@@ -317,7 +319,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const sortedFolders = useMemo(() => {
     const dir = sortKey === 'name' && sortDir === 'desc' ? -1 : 1;
     return [...folders].sort(
-      (a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant', { numeric: true }) * dir
+      (a, b) => nameCollator.compare(a.name || '', b.name || '') * dir
     );
   }, [folders, sortKey, sortDir]);
 

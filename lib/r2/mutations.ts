@@ -163,8 +163,14 @@ async function assertFolderDestinationAvailable(folderPath: string) {
   }
 }
 
-async function assertFileDestinationDoesNotConflictWithFolder(key: string) {
-  if (await prefixHasObjects(key)) {
+// 同一層的檔名集合，另外記下同層的子資料夾名稱，讓呼叫端不必為了撞名檢查再列一次。
+type ExistingNames = Set<string> & { folderNames?: Set<string> };
+
+async function assertFileDestinationDoesNotConflictWithFolder(key: string, existingNames?: ExistingNames) {
+  const conflicts = existingNames?.folderNames
+    ? existingNames.folderNames.has(key.split("/").pop() ?? "")
+    : await prefixHasObjects(key);
+  if (conflicts) {
     throw new R2ActionError("目的地已有同名資料夾，請選擇其他名稱或位置。", 409);
   }
 }
@@ -176,8 +182,9 @@ async function listExistingFileNames(
 ) {
   const normalizedPrefix = normalizeStoredPrefix(prefix, "folder path");
   const folderKey = buildFolderKey(normalizedPrefix);
-  const keys = await collectKeys(normalizedPrefix, { includePrefixObject: true, recursive: false });
-  const existingNames = new Set<string>();
+  const { keys, folders } = await listDirectEntries(normalizedPrefix);
+  const existingNames: ExistingNames = new Set<string>();
+  existingNames.folderNames = new Set(folders.map(folder => folder.split("/").pop() ?? ""));
 
   for (const key of keys) {
     if (options.excludeKey && key === options.excludeKey) continue;
@@ -264,16 +271,12 @@ export async function uploadFilesToR2(
   }
 
   const folderKey = buildFolderKey(normalizedPrefix);
-  // 隨機識別碼已避免跨請求碰撞，上傳前不必遞迴掃描整個資料夾。
-  const existingNames = new Set<string>();
-
-  const prepared = files.map(({ file, contentType }) => {
-    const sanitizedFileName = resolveUploadFileName(file);
-    const candidateName = `${Date.now()}-${crypto.randomUUID()}-${sanitizedFileName}`;
-    const finalName = buildUniqueFileNameForConflict(candidateName, existingNames);
-    existingNames.add(finalName);
-    return { file, contentType, key: `${folderKey}${finalName}` };
-  });
+  // 隨機識別碼讓每個 key 都不重複，不必列出資料夾或做衝突改名。
+  const prepared = files.map(({ file, contentType }) => ({
+    file,
+    contentType,
+    key: `${folderKey}${Date.now()}-${crypto.randomUUID()}-${resolveUploadFileName(file)}`,
+  }));
 
   const results = await Promise.allSettled(
     prepared.map(async ({ file, contentType, key }) => {
@@ -320,7 +323,7 @@ export async function createFolder(prefix: string, name: string) {
   const folderPath = normalizedPrefix
     ? `${normalizedPrefix}/${normalizedName}`
     : normalizedName;
-  const folderKey = `${buildFolderKey(folderPath)}`;
+  const folderKey = buildFolderKey(folderPath);
   await assertFolderDestinationAvailable(folderPath);
 
   await putObject(folderKey, new Uint8Array());
@@ -332,9 +335,9 @@ export async function createFolder(prefix: string, name: string) {
 // ── 重新命名 ──
 
 // 檔案重新命名與移動共用複製、確認、刪除來源的流程。
-async function relocateFile(sourceKey: string, targetKey: string): Promise<MediaFile> {
+async function relocateFile(sourceKey: string, targetKey: string, existingNames?: ExistingNames): Promise<MediaFile> {
   if (sourceKey !== targetKey) {
-    await assertFileDestinationDoesNotConflictWithFolder(targetKey);
+    await assertFileDestinationDoesNotConflictWithFolder(targetKey, existingNames);
     await copyObjectWithinBucket(sourceKey, targetKey);
     await deleteObjects([sourceKey]);
     clearUsageCache();
@@ -365,7 +368,7 @@ export async function renameFile(key: string, newName: string) {
 
   const newKey = parent ? `${parentPrefix}/${finalName}` : finalName;
 
-  return relocateFile(normalizedKey, newKey);
+  return relocateFile(normalizedKey, newKey, existingNames);
 }
 
 // 重新命名資料夾 (遞迴移動所有子項目)
@@ -428,7 +431,7 @@ export async function moveFile(key: string, targetPrefix: string, options: { exi
     ? `${safeTargetPrefix}/${resolvedName}`
     : resolvedName;
 
-  const media = await relocateFile(normalizedKey, newKey);
+  const media = await relocateFile(normalizedKey, newKey, existingNames);
   existingNames.add(resolvedName);
   return media;
 }
@@ -544,24 +547,17 @@ async function dissolveFolder(folderKey: string) {
 
 // 媒體移入垃圾桶；資料夾仍解包到上一層，不刪除內容。
 export async function batchDelete(items: { key: string; isFolder: boolean }[]) {
-  const fileKeys = new Set<string>();
   for (const item of items) normalizeStoredKey(item.key, item.isFolder ? 'folder key' : 'file key');
   // 解散資料夾也要列表、複製與刪除，和媒體合計每次最多 10 項，與前端分批一致。
   if (items.length > MAX_TRASH_ITEMS_PER_REQUEST) throw new R2ActionError(`每次最多刪除 ${MAX_TRASH_ITEMS_PER_REQUEST} 個項目，請分批操作`);
-  const requestedFiles = new Set(items.filter(item => !item.isFolder).map(item => item.key));
-  if (requestedFiles.size) getTrashRetentionDays();
+  const fileKeys = items.filter(item => !item.isFolder).map(item => normalizeStoredKey(item.key, 'file key'));
+  // 保留天數設定無效時，在動到任何資料夾之前就失敗。
+  if (fileKeys.length) getTrashRetentionDays();
 
   for (const item of items) {
-    if (item.isFolder) {
-      await dissolveFolder(item.key);
-    } else {
-      fileKeys.add(normalizeStoredKey(item.key, "file key"));
-    }
+    if (item.isFolder) await dissolveFolder(item.key);
   }
-
-  if (fileKeys.size > 0) {
-    await trashFiles([...fileKeys]);
-  }
+  if (fileKeys.length) await trashFiles(fileKeys);
 
   clearUsageCache();
 }
@@ -576,10 +572,12 @@ export async function batchMove(
   }
   const destination = normalizeStoredPrefix(targetPrefix, 'target folder');
   for (const item of items) normalizeStoredKey(item.key, item.isFolder ? 'folder key' : 'file key');
-  let existingNames: Set<string> | undefined;
+  let existingNames: ExistingNames | undefined;
   for (const item of items) {
     if (item.isFolder) {
-      await moveFolder(item.key, destination);
+      const moved = await moveFolder(item.key, destination);
+      // 檔案的目的地列表若已讀過，補上這次剛搬進來的資料夾名稱。
+      existingNames?.folderNames?.add(moved.name);
     } else {
       existingNames ??= await listExistingFileNames(destination);
       await moveFile(item.key, destination, { existingNames });

@@ -2,15 +2,18 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MediaThumbnail } from '@/components/media/MediaThumbnail';
 
-let intersect: (visible: boolean) => void;
-const disconnect = vi.fn();
+// 兩個觀察器：near（300px）決定載入，far（1500px）決定釋放。
+const observers = new Map<string, (visible: boolean) => void>();
+const intersect = (visible: boolean) => observers.get('300px')!(visible);
+const leaveFar = () => observers.get('1500px')!(false);
 beforeEach(() => {
+  observers.clear();
   vi.stubGlobal('IntersectionObserver', class {
-    constructor(callback: IntersectionObserverCallback) {
-      intersect = visible => callback([{ isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      observers.set(options?.rootMargin ?? '', visible => callback([{ isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
     }
     observe() {}
-    disconnect() { disconnect(); }
+    disconnect() {}
   });
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
@@ -37,7 +40,17 @@ it('does not request an offscreen video until it approaches the viewport', () =>
   expect(video.getAttribute('src')).toBeNull();
   act(() => intersect(true));
   expect(video.getAttribute('src')).toBe('/clip.webm');
-  expect(disconnect).toHaveBeenCalled();
+});
+
+it('releases a video that has scrolled far away and loads it again on return', () => {
+  const video = renderVideo();
+  act(() => intersect(true));
+  vi.mocked(HTMLMediaElement.prototype.load).mockClear();
+  act(() => leaveFar());
+  expect(video.getAttribute('src')).toBeNull();
+  expect(HTMLMediaElement.prototype.load).toHaveBeenCalledOnce();
+  act(() => intersect(true));
+  expect(video.getAttribute('src')).toBe('/clip.webm');
 });
 
 it('does not treat cancelled hover playback as a broken video', async () => {

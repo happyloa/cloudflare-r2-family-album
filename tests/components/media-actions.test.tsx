@@ -9,7 +9,7 @@ const setup = () => {
     requestAdminToken: vi.fn().mockResolvedValue(true), confirm: vi.fn().mockResolvedValue(true),
     pushMessage: vi.fn(), loadMedia: vi.fn().mockResolvedValue(undefined),
     removeLocalItems: vi.fn(), upsertLocalItems: vi.fn(), currentPrefix: 'trip',
-    refreshUsage: vi.fn(), onTrashChanged: vi.fn(),
+    onTrashChanged: vi.fn(),
   };
   return { props, ...renderHook(() => useMediaActions(props)) };
 };
@@ -41,7 +41,6 @@ it('moves a larger selection to trash in bounded requests as soon as it is confi
   expect(props.authorizedFetch.mock.calls.map(([, init]) => JSON.parse(init.body).items.length)).toEqual([10, 10, 3]);
   expect(props.pushMessage).toHaveBeenCalledWith('已將 23 個媒體移入垃圾桶', 'success');
   expect(props.onTrashChanged).toHaveBeenCalledOnce();
-  expect(props.refreshUsage).toHaveBeenCalledExactlyOnceWith(true);
 });
 it.each([
   { step: 'the password prompt', decline: 'requestAdminToken' as const },

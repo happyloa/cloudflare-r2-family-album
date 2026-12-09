@@ -52,5 +52,26 @@ try {
   assert.equal(trash.files.length, 1);
   assert.equal((await api('/api/trash', 'POST', { action: 'restore', keys: [trash.files[0].key] })).status, 200);
   assert.ok(await bucket.head(uploaded));
+
+  // A slow upload holds the write queue. The password check writes nothing and must not wait behind it.
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const slowBytes = new Uint8Array(await new Request(uploadRequest.url, { method: 'POST', body: form }).arrayBuffer());
+  const slowUpload = mf.dispatchFetch(uploadRequest.url, {
+    method: 'POST', headers: uploadRequest.headers, duplex: 'half',
+    body: new ReadableStream({
+      async start(controller) {
+        controller.enqueue(slowBytes.slice(0, 40));
+        await sleep(2000);
+        controller.enqueue(slowBytes.slice(40));
+        controller.close();
+      },
+    }),
+  });
+  await sleep(300);
+  const checkStarted = Date.now();
+  assert.equal((await api('/api/media', 'POST', { action: 'validate' })).status, 200);
+  const checkWaited = Date.now() - checkStarted;
+  assert.ok(checkWaited < 1200, `the password check waited ${checkWaited} ms behind a slow upload`);
+  assert.equal((await slowUpload).status, 201);
   console.log('Built Worker mutations passed with simulated R2, including concurrent rename, upload and trash restore.');
 } finally { await mf.dispose(); }

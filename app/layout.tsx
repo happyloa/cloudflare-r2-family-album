@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import '@fontsource-variable/noto-sans-tc';
+import { FontLoader } from '@/components/FontLoader';
 import './globals.css';
 
 // 設定 Metadata，包含 SEO 與爬蟲設定
@@ -29,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="zh-Hant" className="bg-surface-950">
       <body className="min-h-screen bg-surface-950 text-surface-100 antialiased">
+        <FontLoader />
         {/* 主要內容區域；未預期錯誤由 app/error.tsx 與 app/global-error.tsx 處理。 */}
         <main className="mx-auto max-w-[1440px] px-5 pb-20 pt-8 sm:px-8 sm:pt-12 lg:px-14">
           {children}

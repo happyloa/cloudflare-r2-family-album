@@ -9,9 +9,13 @@ import { trimSlashes } from '@/lib/path';
  * 同時供工具列選檔上傳與拖曳到頁面上傳使用，避免重複實作壓縮與 XHR 流程。
  */
 
+// Safari／iOS 的 canvas 不能輸出 WebP。第一次發現後記下來，後面的檔案不必每張先白編一次 PNG。
+let canEncodeWebp = true;
+
 // 針對 JPEG 使用 canvas 降解析度後輸出 WebP，瀏覽器不支援 WebP 編碼時改用 JPEG
 async function compressImage(file: File): Promise<File> {
   let image: ImageBitmap | undefined;
+  let usedCanvas: HTMLCanvasElement | undefined;
   try {
     // imageOrientation: 'from-image' 確保套用 EXIF 旋轉，避免手機照片被轉向
     image = await createImageBitmap(file, {
@@ -19,6 +23,7 @@ async function compressImage(file: File): Promise<File> {
     });
 
     const canvas = document.createElement('canvas');
+    usedCanvas = canvas;
     const context = canvas.getContext('2d');
     if (!context) return file;
 
@@ -35,7 +40,8 @@ async function compressImage(file: File): Promise<File> {
     const encode = (type: string, quality: number) =>
       new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
     // Safari／iOS 不支援 canvas 輸出 WebP，會改回傳 PNG；不能把 PNG 標成 WebP，否則伺服器會整批拒收。
-    let blob = await encode('image/webp', 0.82);
+    let blob = canEncodeWebp ? await encode('image/webp', 0.82) : null;
+    if (blob && blob.type !== 'image/webp') canEncodeWebp = false;
     if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.85);
 
     if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') || blob.size >= file.size) return file;
@@ -46,6 +52,8 @@ async function compressImage(file: File): Promise<File> {
     return file;
   } finally {
     image?.close();
+    // Safari 對 canvas 總記憶體有上限，用完把尺寸歸零才會立刻釋放。
+    if (usedCanvas) usedCanvas.width = usedCanvas.height = 0;
   }
 }
 

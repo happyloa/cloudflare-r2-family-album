@@ -35,23 +35,33 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
     if (!video) return undefined;
 
     setCanPreview(true);
+  }, [src, notifyReady]);
+
+  // 接近視窗才載入；捲離一段距離後釋放，一路往下捲時才不會每支影片都留著幾 MB 的緩衝。
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (typeof IntersectionObserver === 'undefined') { setShouldLoad(true); return; }
+    const near = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setShouldLoad(true);
+    }, { rootMargin: '300px' });
+    const far = new IntersectionObserver(entries => {
+      if (entries[entries.length - 1]?.isIntersecting === false) { setShouldLoad(false); setWantsPlayback(false); }
+    }, { rootMargin: '1500px' });
+    near.observe(video);
+    far.observe(video);
+    return () => { near.disconnect(); far.disconnect(); };
+  }, []);
+
+  // 拿掉 src 之後要再呼叫 load()，瀏覽器才會真的丟掉已下載的資料。卸載時也走這裡。
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !shouldLoad) return;
     return () => {
       video.pause();
       video.removeAttribute('src');
       video.load();
     };
-  }, [src, notifyReady]);
-
-  useEffect(() => {
-    if (shouldLoad) return;
-    const video = videoRef.current;
-    if (!video) return;
-    if (typeof IntersectionObserver === 'undefined') { setShouldLoad(true); return; }
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setShouldLoad(true);
-    }, { rootMargin: '300px' });
-    observer.observe(video);
-    return () => observer.disconnect();
   }, [shouldLoad]);
 
   useEffect(() => {

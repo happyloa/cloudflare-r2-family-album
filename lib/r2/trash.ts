@@ -1,7 +1,7 @@
 import {
-  type MediaFile, R2ActionError, collectKeys,
+  type MediaFile, R2ActionError,
   copyObjectWithinBucket, deleteObjects, encodeKeyForUrl, inferType,
-  listPage, objectExists,
+  listPage, objectExists, prefixHasObjects,
 } from './core';
 import { hasPeriodOnlyPathSegment, getDepth, normalizePath } from '../path';
 import { MAX_FOLDER_DEPTH } from '../constants';
@@ -23,17 +23,21 @@ export async function trashFiles(keys: string[], now = Date.now()) {
     return { originalKey, trashKey };
   });
   for (const { originalKey, trashKey } of tasks) {
-    // 重試已完成的移入操作時，不新增空項目或重複副本。
-    if (!await objectExists(originalKey)) continue;
-    await copyObjectWithinBucket(originalKey, trashKey);
+    try {
+      await copyObjectWithinBucket(originalKey, trashKey);
+    } catch (error) {
+      // 重試已完成的移入操作時來源已不在，略過即可，不新增空項目或重複副本。
+      if (error instanceof R2ActionError && error.status === 404) continue;
+      throw error;
+    }
     // 複製已確認後才移除原物件；若刪除失敗，保留可救回的副本。
     await deleteObjects([originalKey]);
   }
   clearUsageCache();
 }
 
-export async function listTrash(options: { cursor?: string; limit?: number } = {}) {
-  const parsed = await listPage(TRASH_PREFIX, { cursor: options.cursor, limit: options.limit ?? 100 });
+export async function listTrash(options: { cursor?: string } = {}) {
+  const parsed = await listPage(TRASH_PREFIX, { cursor: options.cursor, limit: 100 });
   const files: TrashMedia[] = parsed.contents.flatMap(item => {
     const record = parseTrashKey(item.key);
     if (!record) return [];
@@ -55,7 +59,9 @@ export async function restoreTrashFile(key: string, now = Date.now()) {
   const record = requireTrashRecord(key);
   if (record.expiresAt <= now) throw new R2ActionError('項目已到期，無法還原', 410);
   if (getDepth(record.originalKey) > MAX_FOLDER_DEPTH + 1) throw new R2ActionError('原路徑超過資料夾層數上限');
-  if (await objectExists(record.originalKey) || (await collectKeys(record.originalKey, { includePrefixObject: true })).length) {
+  // 只需要知道原位置是不是空的，各讀一筆就夠，不必把同名資料夾底下全部列完。
+  const [fileExists, folderExists] = await Promise.all([objectExists(record.originalKey), prefixHasObjects(record.originalKey)]);
+  if (fileExists || folderExists) {
     throw new R2ActionError('原位置已有同名項目，請先移動或重新命名該項目', 409);
   }
   // R2 的目的地條件在提交時檢查，避免同時還原覆寫另一個檔案。

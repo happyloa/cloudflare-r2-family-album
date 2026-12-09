@@ -126,7 +126,7 @@ describe('R2 operations with an isolated fake bucket', () => {
     await renameFile('photo.jpg', 'renamed');
     expect(storage.get('renamed.jpg')).toBe(1);
     expect(storage.get('nested/1099.jpg')).toBe(2);
-    expect(ops('list')).toHaveLength(2);
+    expect(ops('list')).toHaveLength(1);
   });
 
   it('shares one paginated usage scan across concurrent and forced refreshes', async () => {
@@ -165,12 +165,39 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect(storage.size).toBe(10);
     expect(storage.get('destination/photo.jpg')).toBe(1);
     expect(storage.get('destination/photo (10).jpg')).toBe(10);
-    // 共用 1 次目的地列表；每項再各 1 次資料夾檢查、讀出、寫入與刪除來源。
-    expect(ops('list')).toHaveLength(11);
-    expect(calls).toHaveLength(41);
+    // 共用 1 次目的地列表（同名資料夾也從這裡判斷）；每項再各 1 次讀出、寫入與刪除來源。
+    expect(ops('list')).toHaveLength(1);
+    expect(calls).toHaveLength(31);
     calls.length = 0;
     await expect(batchMove([...items, { key: 'extra.jpg', isFolder: false }], 'destination')).rejects.toMatchObject({ status: 400 });
     expect(calls).toHaveLength(0);
+  });
+
+  it('blocks a file from landing on a same-named folder without listing once per file', async () => {
+    storage.set('destination/photo.jpg/inner.jpg', 1); storage.set('photo.jpg', 2); storage.set('other.jpg', 3);
+    await expect(batchMove([{ key: 'photo.jpg', isFolder: false }], 'destination')).rejects.toMatchObject({ status: 409 });
+    storage.set('renamed.jpg/inner.jpg', 4);
+    await expect(renameFile('other.jpg', 'renamed')).rejects.toMatchObject({ status: 409 });
+    expect(ops('put')).toHaveLength(0);
+    expect(ops('list')).toHaveLength(2);
+    expect(storage.get('photo.jpg')).toBe(2);
+    expect(storage.get('other.jpg')).toBe(3);
+  });
+
+  it('also blocks a file that matches a folder moved earlier in the same batch', async () => {
+    storage.set('first.png', 1); storage.set('clip.jpg/inner.jpg', 2); storage.set('source/clip.jpg', 3);
+    await expect(batchMove([
+      { key: 'first.png', isFolder: false }, { key: 'clip.jpg', isFolder: true }, { key: 'source/clip.jpg', isFolder: false },
+    ], 'destination')).rejects.toMatchObject({ status: 409 });
+    expect(Object.fromEntries(storage)).toEqual({ 'destination/first.png': 1, 'destination/clip.jpg/inner.jpg': 2, 'source/clip.jpg': 3 });
+  });
+
+  it('skips media that already left when a trash request is retried, without a separate existence check', async () => {
+    storage.set('here.jpg', 5);
+    await batchDelete([{ key: 'gone.jpg', isFolder: false }, { key: 'here.jpg', isFolder: false }]);
+    expect(ops('head')).toHaveLength(0);
+    expect((await listTrash()).files.map(file => file.originalKey)).toEqual(['here.jpg']);
+    expect(storage.has('here.jpg')).toBe(false);
   });
 
   it('keeps the upload id when renaming so the media keeps its upload time and list position', async () => {

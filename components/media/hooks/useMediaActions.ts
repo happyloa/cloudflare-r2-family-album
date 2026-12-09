@@ -18,7 +18,6 @@ type UseMediaActionsProps = {
   removeLocalItems: (items: BatchItem[]) => void;
   upsertLocalItems: (items: { files?: MediaFile[]; folders?: FolderItem[]; prefix?: string }) => void;
   currentPrefix: string;
-  refreshUsage: (force?: boolean) => void | Promise<void>;
   onTrashChanged?: () => void;
 };
 
@@ -69,7 +68,7 @@ function readConfirmedRename(data: unknown, isFolder: boolean): string | null {
 
 /**
  * useMediaActions Hook: 媒體與資料夾操作邏輯
- * 採樂觀更新：先即時調整本地清單，再於背景與伺服器對帳，操作失敗時自動還原。
+ * 移動與刪除採樂觀更新：先調整本地清單再送出請求，失敗時重新載入清單對帳。
  */
 export function useMediaActions({
   authorizedFetch,
@@ -80,7 +79,6 @@ export function useMediaActions({
   removeLocalItems,
   upsertLocalItems,
   currentPrefix,
-  refreshUsage,
   onTrashChanged,
 }: UseMediaActionsProps) {
   const [renameTarget, setRenameTarget] = useState<MediaTarget | null>(null);
@@ -273,7 +271,6 @@ export function useMediaActions({
           : `已將 ${fileCount} 個媒體移入垃圾桶${folderCount ? "，並移除資料夾" : ""}`,
         "success",
       );
-      void refreshUsage(true);
       refreshListing();
     } catch {
       pushMessage("刪除時發生錯誤，請稍後再試。", "error");
