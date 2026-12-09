@@ -293,6 +293,20 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect(calls).toHaveLength(0); expect(storage.has('third.jpg')).toBe(true);
   });
 
+  it('rejects folders named like the trash namespace at any depth instead of creating hidden trash objects', async () => {
+    const nested = `a/${TRASH_PREFIX.slice(0, -1)}`;
+    const file = new File(['x'], 'p.png', { type: 'image/png' });
+    await expect(uploadFilesToR2([{ file, contentType: 'image/png' }], nested)).rejects.toMatchObject({ status: 400 });
+    // 外部程式直接寫進 bucket 的巢狀同名資料夾，不能被移動或解散成真正的垃圾桶路徑。
+    storage.set(`${nested}/x.png`, 1);
+    await expect(moveFolder(nested, '')).rejects.toMatchObject({ status: 400 });
+    await expect(batchDelete([{ key: 'a', isFolder: true }])).rejects.toMatchObject({ status: 400 });
+    expect([...storage.keys()]).toEqual([`${nested}/x.png`]);
+    // 既有的同名資料夾仍可以單獨解散，內容回到上一層。
+    await batchDelete([{ key: nested, isFolder: true }]);
+    expect([...storage.keys()]).toEqual(['a/x.png']);
+  });
+
   it('keeps media when moving to trash fails and rejects access through ordinary album mutations', async () => {
     storage.set('photo.jpg', 123); copyFailures.add('photo.jpg');
     await expect(trashFiles(['photo.jpg'])).rejects.toThrow('R2 did not confirm the object copy');

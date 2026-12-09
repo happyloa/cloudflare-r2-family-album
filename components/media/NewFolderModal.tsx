@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useId, useState } from 'react';
 
 import { MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
+import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
 
@@ -24,6 +25,7 @@ export function NewFolderModal({
   const descriptionId = useId();
   const inputId = useId();
   const errorId = useId();
+  const backdrop = useBackdropClose();
 
   useEffect(() => {
     if (!open) return;
@@ -62,7 +64,10 @@ export function NewFolderModal({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       aria-busy={submitting}
-      onClick={handleCancel}
+      onMouseDown={backdrop.onMouseDown}
+      onClick={(event) => {
+        if (backdrop.isBackdropClick(event)) handleCancel();
+      }}
     >
       <form
         ref={formRef}
@@ -90,10 +95,10 @@ export function NewFolderModal({
             onChange={(event) => setValue(event.target.value)}
             placeholder="輸入資料夾名稱（例如：taiwan-trip）"
             autoComplete="off"
-            disabled={submitting}
+            readOnly={submitting}
             aria-invalid={Boolean(error)}
             aria-describedby={inputDescription}
-            className="w-full rounded-xl border border-surface-700 bg-surface-950/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-xl border border-surface-700 bg-surface-950/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 read-only:cursor-not-allowed read-only:opacity-60"
           />
         </div>
         {error ? (

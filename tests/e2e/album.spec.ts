@@ -346,6 +346,15 @@ test('desktop drag moves media to a folder', async ({ page }, testInfo) => {
   const target = page.locator('article').filter({ has: page.getByRole('button', { name: '開啟資料夾 2024回憶', exact: true }) });
   await source.dragTo(target);
   await expect.poll(() => state.files.has('2024回憶/photo.jpg')).toBe(true);
+  // 來源卡片被移除後收不到 dragend，之後從桌面拖入的檔案仍要被頁面接住。
+  const accepted = await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['x'], 'x.png', { type: 'image/png' }));
+    const event = new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(accepted).toBe(true);
 });
 
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {

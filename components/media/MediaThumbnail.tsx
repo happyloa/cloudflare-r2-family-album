@@ -112,7 +112,7 @@ export function MediaThumbnail({ media }: { media: MediaFile }) {
   return (
     <div className="media-frame relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-900">
       <div
-        className={`absolute inset-0 bg-surface-800 transition-opacity duration-300 ${isLoaded ? 'opacity-0' : 'opacity-100'
+        className={`pointer-events-none absolute inset-0 bg-surface-800 transition-opacity duration-300 ${isLoaded ? 'opacity-0' : 'opacity-100'
           }`}
       />
       {failedUrl === media.url ? (
@@ -133,7 +133,7 @@ export function MediaThumbnail({ media }: { media: MediaFile }) {
         />
       ) : (
         <>
-          {!isLoaded && <div className="absolute inset-0 backdrop-blur-sm transition-opacity duration-500" />}
+          {!isLoaded && <div className="pointer-events-none absolute inset-0 backdrop-blur-sm transition-opacity duration-500" />}
           <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} />
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
             <span className="flex size-12 items-center justify-center rounded-full border border-white/20 bg-surface-950/60 text-white shadow-lg">

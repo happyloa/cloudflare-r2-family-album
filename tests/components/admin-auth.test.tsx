@@ -19,6 +19,16 @@ describe('admin authentication', () => {
     expect(result.current.isAdmin).toBe(false);
   });
 
+  it('explains why a password with characters outside Latin-1 cannot be sent', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useAdminAuth({ pushMessage, openPassword: vi.fn() }));
+    await act(async () => { expect(await result.current.validateAndApplyToken('家人123')).toBe(false); });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(pushMessage).toHaveBeenLastCalledWith(expect.stringContaining('半形'), 'error');
+  });
+
   it('reports a server failure without blaming the password', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })));
     const pushMessage = vi.fn();

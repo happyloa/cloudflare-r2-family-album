@@ -22,6 +22,7 @@ export function MediaSection({
   filter,
   filterVisible,
   searchQuery,
+  showSearchEmpty = true,
   isAdmin,
   isSelected,
   selectionMode,
@@ -41,6 +42,8 @@ export function MediaSection({
   filter: 'all' | 'image' | 'video';
   filterVisible: boolean;
   searchQuery: string;
+  /** 搜尋沒有任何結果時，由上層的提示說明，這裡不再重複。 */
+  showSearchEmpty?: boolean;
   isAdmin: boolean;
   isSelected: (id: SelectionId) => boolean;
   selectionMode: boolean;
@@ -119,7 +122,7 @@ export function MediaSection({
         </div>
       </div>
 
-      {files.length === 0 && (
+      {files.length === 0 && (showSearchEmpty || !searchQuery.trim()) && (
         <div className="rounded-2xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-100">
           {searchQuery.trim()
             ? `沒有找到包含「${searchQuery.trim()}」的媒體，請換個關鍵字或清除搜尋。`

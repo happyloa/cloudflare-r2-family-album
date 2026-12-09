@@ -63,6 +63,9 @@ export async function prepareUploadFiles(files: File[]): Promise<File[]> {
   return prepared;
 }
 
+/** XHR 層級的失敗（連線中斷、逾時、被中止），訊息可以直接顯示給使用者。 */
+export class UploadRequestError extends Error {}
+
 type UploadOptions = {
   files: File[];
   path: string;
@@ -215,9 +218,9 @@ export async function uploadFiles({
       resolve(parseUploadResult(request));
     };
 
-    request.onerror = () => reject(new Error('上傳時發生錯誤'));
-    request.onabort = () => reject(new Error('上傳已被中止'));
-    request.ontimeout = () => reject(new Error('上傳逾時，請檢查連線後再試。'));
+    request.onerror = () => reject(new UploadRequestError('上傳時發生錯誤'));
+    request.onabort = () => reject(new UploadRequestError('上傳已被中止'));
+    request.ontimeout = () => reject(new UploadRequestError('上傳逾時，請檢查連線後再試。'));
 
     request.send(formData);
   });

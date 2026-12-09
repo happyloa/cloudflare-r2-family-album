@@ -80,6 +80,15 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         return false;
       }
 
+      // 密碼放在 HTTP 標頭，瀏覽器只接受 Latin-1 字元；含中文時 fetch 會直接丟 TypeError。
+      if (/[^\u0000-\u00ff]/.test(trimmed)) {
+        if (!options?.silent) {
+          pushMessage("管理密碼含有無法傳送的字元，請改用半形英數與符號", "error");
+        }
+        clearAdminSession();
+        return false;
+      }
+
       if (!options?.silent) {
         pushMessage("正在驗證管理密碼…", "info");
       }

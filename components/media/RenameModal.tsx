@@ -7,6 +7,7 @@ import { sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
 import { MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
 import type { MediaTarget } from './types';
 
+import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 
 type RenameModalProps = {
@@ -48,6 +49,7 @@ export function RenameModal({
   const resultId = useId();
   const errorId = useId();
   const helperId = useId();
+  const backdrop = useBackdropClose();
 
   useEffect(() => {
     setInputValue(baseName);
@@ -102,8 +104,9 @@ export function RenameModal({
   return (
     <div
       className="fixed inset-0 z-50 flex min-h-screen w-screen items-center justify-center bg-surface-950/90 p-4 backdrop-blur-md animate-modal-backdrop-in"
+      onMouseDown={backdrop.onMouseDown}
       onClick={(event) => {
-        if (event.target === event.currentTarget) handleCancel();
+        if (backdrop.isBackdropClick(event)) handleCancel();
       }}
       role="dialog"
       aria-modal="true"
@@ -132,12 +135,12 @@ export function RenameModal({
             <input
               id={inputId}
               name="newName"
-              className="w-full rounded-2xl border border-surface-700 bg-surface-900/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full rounded-2xl border border-surface-700 bg-surface-900/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 read-only:cursor-not-allowed read-only:opacity-60"
               inputMode="text"
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
-              disabled={isSubmitting}
+              readOnly={isSubmitting}
               aria-invalid={Boolean(errorMessage)}
               aria-describedby={inputDescription}
               value={inputValue}
@@ -152,7 +155,7 @@ export function RenameModal({
           </div>
 
           <ul id={rulesId} className="space-y-1 rounded-2xl border border-surface-700/50 bg-surface-950/40 px-4 py-3 text-xs text-surface-500">
-            <li>會自動移除特殊字元：&lt;&gt;:&quot;/\\|?*</li>
+            <li>會自動移除特殊字元：{'<>:"/\\|?*'}</li>
             {target.isFolder ? <li>資料夾名稱最多 {MAX_FOLDER_NAME_LENGTH} 個字</li> : null}
           </ul>
 

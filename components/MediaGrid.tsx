@@ -373,6 +373,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
           }}
           onDrop={(event) => {
             event.preventDefault();
+            internalDragRef.current = false;
             void moveDraggedItemTo(parentPrefix);
           }}
           aria-label="將項目放到上一層"
@@ -438,7 +439,10 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
             isRootLevel={currentPrefix === ''}
             searching={hasSearchQuery}
             isDragging={isAdmin ? isDragging : false}
-            onDropItem={(targetKey) => void moveDraggedItemTo(targetKey)}
+            onDropItem={(targetKey) => {
+              internalDragRef.current = false;
+              void moveDraggedItemTo(targetKey);
+            }}
             onItemDragStart={(folderKey, event) => {
               internalDragRef.current = true;
               handleItemDragStart({ key: folderKey, isFolder: true }, event);
@@ -456,6 +460,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
           <MediaSection
             allFilesCount={files.length}
+            showSearchEmpty={hasSearchResults}
             files={filteredFiles}
             hasMore={hasMore}
             loadingMore={loadingMore}

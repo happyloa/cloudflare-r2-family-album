@@ -18,9 +18,16 @@ export function useContextMenu() {
   const [state, setState] = useState<ContextMenuState>(CLOSED);
 
   const openMenu = useCallback(
-    (event: { clientX: number; clientY: number; preventDefault: () => void }, target: ContextTarget) => {
+    (event: { clientX: number; clientY: number; preventDefault: () => void; currentTarget?: unknown }, target: ContextTarget) => {
       event.preventDefault();
-      setState({ open: true, x: event.clientX, y: event.clientY, target });
+      let { clientX: x, clientY: y } = event;
+      // 鍵盤啟動按鈕時 click 的座標是 (0, 0)，改用按鈕左下角當錨點。
+      if (x === 0 && y === 0 && event.currentTarget instanceof HTMLElement) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom;
+      }
+      setState({ open: true, x, y, target });
     },
     []
   );

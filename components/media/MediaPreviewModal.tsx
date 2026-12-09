@@ -104,7 +104,11 @@ export function MediaPreviewModal({
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!dialogRef.current?.contains(event.target as Node) || event.target instanceof HTMLVideoElement) return;
+      const target = event.target;
+      // 輸入框與影片自己會用方向鍵。點過圖片或「下一個」按鈕卸載後焦點會落到 body，方向鍵仍要能換張。
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, video, [contenteditable="true"]')) return;
+      const focusIsFree = target === document.body || target === document.documentElement;
+      if (!focusIsFree && !dialogRef.current?.contains(target as Node)) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         if (event.key === 'ArrowLeft') handlersRef.current.goPrev();

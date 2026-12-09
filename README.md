@@ -23,7 +23,7 @@ npm run dev
 | 變數 | 用途／預設值 |
 | --- | --- |
 | `R2_PUBLIC_BASE` | 必填，R2 公開網域或自訂媒體網域 |
-| `ADMIN_ACCESS_TOKEN` | 必填，管理密碼 |
+| `ADMIN_ACCESS_TOKEN` | 必填，管理密碼，只能用半形字元（不能含中文） |
 | `ADMIN_RATE_LIMIT_MAX_FAILURES` | 單一 IP 在 5 分鐘內的驗證失敗上限，預設 5 次 |
 | `MAX_IMAGE_SIZE_MB` | 圖片單檔上限，預設 10、最高 32 |
 | `MAX_VIDEO_SIZE_MB` | 影片單檔上限，預設與最高皆為 32 |

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { fetchUploadLimits, prepareUploadFiles, uploadFiles, type UploadResult } from '@/lib/upload/client';
+import { fetchUploadLimits, prepareUploadFiles, uploadFiles, UploadRequestError, type UploadResult } from '@/lib/upload/client';
 import {
   getSizeLimitByMime,
   isAllowedMediaMime,
@@ -27,6 +27,21 @@ function describeUploadFailure(response: UploadResult) {
     return `上傳失敗，請移除未通過檢查的檔案後再試：${listed}${more}`;
   }
   return response.error ? `上傳失敗：${response.error}` : '上傳失敗，請稍後再試。';
+}
+
+// 登入前呼叫時 usageBytes 還是 null，上傳確認前補抓一次目前用量；抓不到就不擋。
+async function fetchCurrentUsage(adminToken: string): Promise<number | null> {
+  try {
+    const response = await fetch('/api/media/usage', {
+      headers: { 'x-admin-token': adminToken },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { totalBytes?: unknown };
+    return typeof data.totalBytes === 'number' && Number.isFinite(data.totalBytes) && data.totalBytes >= 0 ? data.totalBytes : null;
+  } catch {
+    return null;
+  }
 }
 
 type UseDropUploadProps = {
@@ -126,7 +141,8 @@ export function useDropUpload({
           return;
         }
 
-        const overLimit = usageBytes !== null && usageBytes + totalSize > BUCKET_LIMIT_BYTES;
+        const knownUsage = usageBytes ?? await fetchCurrentUsage(adminTokenRef.current);
+        const overLimit = knownUsage !== null && knownUsage + totalSize > BUCKET_LIMIT_BYTES;
         if (overLimit) {
           const ok = await confirm({
             title: '上傳後將超過容量上限',
@@ -140,13 +156,22 @@ export function useDropUpload({
         setDropUploading(true);
         setDropProgress(0);
         const uploadPrefix = currentPrefix;
-        const response = await uploadFiles({
-          files: within,
-          path: uploadPrefix,
-          adminToken: adminTokenRef.current,
-          onUnauthorized: clearAdminSession,
-          onProgress: (percent) => setDropProgress(percent ?? 0)
-        });
+        let response: UploadResult;
+        try {
+          response = await uploadFiles({
+            files: within,
+            path: uploadPrefix,
+            adminToken: adminTokenRef.current,
+            onUnauthorized: clearAdminSession,
+            onProgress: (percent) => setDropProgress(percent ?? 0)
+          });
+        } catch (error) {
+          // 連線中斷或逾時時，伺服器可能已寫入部分檔案，先重抓清單與容量對帳。
+          try { await loadMedia(uploadPrefix, { silent: true }); } catch { /* 保留下面的上傳錯誤訊息。 */ }
+          void refreshUsage(true);
+          pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
+          return;
+        }
 
         // API 會回傳實際寫入成功的 media。不要以送出的檔案數量當作成功數，
         // 否則未來 API 支援部分成功時，使用者會看到不正確的成功提示。

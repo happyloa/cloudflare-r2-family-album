@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 
+import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { ConfirmRequest } from './hooks/useDialogs';
 
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   });
   const titleId = useId();
   const descriptionId = useId();
+  const backdrop = useBackdropClose();
 
   useEffect(() => {
     setSubmitting(false);
@@ -44,8 +46,9 @@ export function ConfirmDialog({
   return (
     <div
       className="fixed inset-0 z-[70] flex min-h-screen w-screen items-center justify-center bg-surface-950/90 p-4 backdrop-blur-md animate-modal-backdrop-in"
+      onMouseDown={backdrop.onMouseDown}
       onClick={(event) => {
-        if (event.target === event.currentTarget) handleCancel();
+        if (backdrop.isBackdropClick(event)) handleCancel();
       }}
       role="dialog"
       aria-modal="true"

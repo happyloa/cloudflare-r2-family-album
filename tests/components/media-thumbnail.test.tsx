@@ -23,6 +23,13 @@ const renderVideo = () => {
   return screen.getByLabelText('clip.webm');
 };
 
+it('keeps the loading overlays from covering the video so hover playback can start', () => {
+  const video = renderVideo();
+  const overlays = [...video.parentElement!.querySelectorAll('div.absolute.inset-0')];
+  expect(overlays.length).toBeGreaterThan(0);
+  for (const overlay of overlays) expect(overlay.className).toContain('pointer-events-none');
+});
+
 it('does not request an offscreen video until it approaches the viewport', () => {
   const video = renderVideo();
   expect(video.getAttribute('src')).toBeNull();

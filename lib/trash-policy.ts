@@ -8,6 +8,11 @@ export function isTrashPath(key: string) {
   return normalized === TRASH_PREFIX.slice(0, -1) || normalized.startsWith(TRASH_PREFIX);
 }
 
+// 目的地任何一層叫 .family-album-trash 都不行：之後搬到根目錄就會變成真正的垃圾桶路徑。
+export function hasTrashSegment(key: string) {
+  return normalizePath(key).split('/').includes(TRASH_PREFIX.slice(0, -1));
+}
+
 export function getTrashRetentionDays(value = process.env.TRASH_RETENTION_DAYS) {
   if (value === undefined || value === '') return 15;
   if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 365) {

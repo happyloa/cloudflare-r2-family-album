@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useId, useState } from 'react';
 
+import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { PasswordRequest } from './hooks/useDialogs';
 
@@ -24,6 +25,7 @@ export function PasswordPromptModal({
   const descriptionId = useId();
   const inputId = useId();
   const errorId = useId();
+  const backdrop = useBackdropClose();
 
   useEffect(() => {
     if (!request) return;
@@ -68,7 +70,10 @@ export function PasswordPromptModal({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       aria-busy={submitting}
-      onClick={handleCancel}
+      onMouseDown={backdrop.onMouseDown}
+      onClick={(event) => {
+        if (backdrop.isBackdropClick(event)) handleCancel();
+      }}
     >
       <form
         ref={formRef}
@@ -101,10 +106,10 @@ export function PasswordPromptModal({
             }}
             placeholder="輸入管理密碼"
             autoComplete="current-password"
-            disabled={submitting}
+            readOnly={submitting}
             aria-invalid={Boolean(error)}
             aria-describedby={inputDescription}
-            className="w-full rounded-xl border border-surface-700 bg-surface-950/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-xl border border-surface-700 bg-surface-950/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 read-only:cursor-not-allowed read-only:opacity-60"
           />
         </div>
         {error ? (

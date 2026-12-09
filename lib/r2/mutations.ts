@@ -20,7 +20,7 @@ import {
 } from "./core";
 import { UPLOAD_ID_PREFIX } from "../media-name";
 import { clearUsageCache } from "./queries";
-import { getTrashRetentionDays, isTrashPath } from '../trash-policy';
+import { getTrashRetentionDays, hasTrashSegment, isTrashPath } from '../trash-policy';
 import { trashFiles } from './trash';
 
 const MAX_FILE_NAME_LENGTH = 255;
@@ -91,7 +91,7 @@ function normalizeStoredKey(key: string, label: string) {
 
 function normalizeStoredPrefix(prefix: string, label: string) {
   const normalized = normalizePath(prefix);
-  if (isTrashPath(normalized)) throw new R2ActionError('垃圾桶路徑不能用於一般相簿操作');
+  if (isTrashPath(normalized) || hasTrashSegment(normalized)) throw new R2ActionError('垃圾桶路徑不能用於一般相簿操作');
   if (hasPeriodOnlyPathSegment(normalized)) {
     throw new Error(`${label} contains an unsafe period-only path segment`);
   }
@@ -456,6 +456,8 @@ export async function moveFolder(key: string, targetPrefix: string) {
   const targetFolderPath = safeTargetPrefix
     ? `${safeTargetPrefix}/${folderName}`
     : folderName;
+  // 巢狀的同名資料夾搬到根目錄就會變成真正的垃圾桶路徑。
+  if (isTrashPath(targetFolderPath)) throw new R2ActionError('垃圾桶路徑不能用於一般相簿操作');
   await assertFolderDestinationAvailable(targetFolderPath);
 
   const sourcePrefix = buildFolderKey(normalizedKey);
@@ -499,6 +501,10 @@ export async function dissolveFolder(folderKey: string) {
 
   // 把 "trip/..." 換成父層前綴："trip/sub/x.jpg" → "sub/x.jpg"（root）或 "2024/sub/x.jpg"
   const mappedKeys = keys.map(sourceKey => swapKeyPrefix(sourceKey, sourcePrefix, targetPrefixKey));
+  // 內層若有叫 .family-album-trash 的資料夾，解散到根目錄會落進真正的垃圾桶命名空間。
+  if (mappedKeys.some(mappedKey => isTrashPath(mappedKey))) {
+    throw new R2ActionError('資料夾內含保留給垃圾桶使用的資料夾，無法解散。');
+  }
 
   // 以目的地既有檔名為基準做衝突改名
   const { existingNamesByFolder, existingKeys } = await listDissolveDestinations(parent, mappedKeys);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { getDepth } from '@/lib/path';
 import { FolderItem, MediaResponse } from './types';
@@ -54,6 +55,7 @@ export function MovePickerModal({
   });
   const titleId = useId();
   const descriptionId = useId();
+  const backdrop = useBackdropClose();
 
   const movingFolder = items.some((item) => item.isFolder);
   const sourceFolderKeys = useMemo(
@@ -189,8 +191,9 @@ export function MovePickerModal({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       aria-busy={submitting}
+      onMouseDown={backdrop.onMouseDown}
       onClick={(event) => {
-        if (event.target === event.currentTarget) handleCancel();
+        if (backdrop.isBackdropClick(event)) handleCancel();
       }}
     >
       <div
@@ -255,7 +258,9 @@ export function MovePickerModal({
           ) : (
             <>
               {folders.length === 0 ? (
-            <p className="py-10 text-center text-sm text-surface-500">此資料夾沒有子資料夾</p>
+            <p className="py-10 text-center text-sm text-surface-500">
+                  {nextCursor ? '目前載入的項目裡沒有資料夾，請按「載入更多」繼續找。' : '此資料夾沒有子資料夾'}
+                </p>
           ) : (
             folders.map((folder) => {
               const enterable = canEnter(folder.key);
