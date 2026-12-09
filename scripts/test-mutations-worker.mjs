@@ -12,6 +12,17 @@ try {
   const contents = async () => Object.fromEntries(await Promise.all(
     (await bucket.list()).objects.map(async object => [object.key, await (await bucket.get(object.key)).text()]),
   ));
+  // Security headers come from next.config.mjs. Without it every other check here still passes.
+  for (const path of ['/', '/api/media?limit=0']) {
+    const headers = (await mf.dispatchFetch(`https://album.test${path}`)).headers;
+    const csp = headers.get('content-security-policy') ?? '';
+    assert.ok(csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'"), `${path} is missing its Content-Security-Policy`);
+    assert.ok(!csp.includes('unsafe-eval'), `${path} allows unsafe-eval in a production build`);
+    assert.equal(headers.get('x-frame-options'), 'DENY', path);
+    assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(headers.get('referrer-policy'), 'no-referrer', path);
+  }
+
   await bucket.put('a.jpg', 'A-original', { httpMetadata: { contentType: 'image/jpeg' } });
   await bucket.put('c.jpg', 'C-unique');
 

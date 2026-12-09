@@ -13,6 +13,8 @@ export class FakeR2Bucket {
   storage = new Map<string, number>();
   contentTypes = new Map<string, string>();
   calls: FakeR2Call[] = [];
+  /** binding 實際被呼叫的次數。一次 delete 不論帶幾個 key 都只算一次，calls 則是每個 key 一筆。 */
+  requests = 0;
   /** 來源在這裡時，get 回報的大小與寫入的不同，模擬複製結果無法確認。 */
   copyFailures = new Set<string>();
   /** 目的地在這裡時，有條件的寫入一律回 null，模擬寫入當下目的地已被占用。 */
@@ -23,12 +25,13 @@ export class FakeR2Bucket {
   listResponses: Array<() => R2Objects | Promise<R2Objects>> = [];
 
   reset() {
-    this.storage.clear(); this.contentTypes.clear(); this.calls.length = 0;
+    this.storage.clear(); this.contentTypes.clear(); this.calls.length = 0; this.requests = 0;
     this.copyFailures.clear(); this.copyConflicts.clear(); this.copyArrivals.clear(); this.listResponses.length = 0;
   }
 
   async list(options: R2ListOptions = {}): Promise<R2Objects> {
     const prefix = options.prefix ?? '';
+    this.requests += 1;
     this.calls.push({ op: 'list', key: prefix, delimiter: options.delimiter, limit: options.limit });
     if (this.listResponses.length) return this.listResponses.shift()!();
     const entries: { key: string; size?: number }[] = [];
@@ -54,11 +57,13 @@ export class FakeR2Bucket {
   }
 
   async head(key: string) {
+    this.requests += 1;
     this.calls.push({ op: 'head', key });
     return this.storage.has(key) ? fakeObject(key, this.storage.get(key)!) : null;
   }
 
   async get(key: string) {
+    this.requests += 1;
     this.calls.push({ op: 'get', key });
     if (!this.storage.has(key)) return null;
     const size = this.storage.get(key)! + (this.copyFailures.has(key) ? 1 : 0);
@@ -67,6 +72,7 @@ export class FakeR2Bucket {
 
   async put(key: string, body: unknown, options: R2PutOptions = {}) {
     const ifNoneMatch = options.onlyIf instanceof Headers ? options.onlyIf.get('If-None-Match') : null;
+    this.requests += 1;
     this.calls.push({ op: 'put', key, ifNoneMatch });
     if (this.copyArrivals.has(key)) { this.storage.set(key, this.copyArrivals.get(key)!); this.copyArrivals.delete(key); }
     if (ifNoneMatch === '*' && (this.copyConflicts.has(key) || this.storage.has(key))) return null;
@@ -81,6 +87,7 @@ export class FakeR2Bucket {
   }
 
   async delete(keys: string | string[]) {
+    this.requests += 1;
     for (const key of [keys].flat()) { this.calls.push({ op: 'delete', key }); this.storage.delete(key); }
   }
 }

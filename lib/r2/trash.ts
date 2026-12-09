@@ -1,7 +1,7 @@
 import {
   type MediaFile, R2ActionError,
   copyObjectWithinBucket, deleteObjects, encodeKeyForUrl, inferType,
-  listPage, objectExists, prefixHasObjects,
+  listPage, listPageForClient, objectExists, prefixHasObjects,
 } from './core';
 import { hasPeriodOnlyPathSegment, getDepth, normalizePath } from '../path';
 import { MAX_FOLDER_DEPTH } from '../constants';
@@ -37,7 +37,7 @@ export async function trashFiles(keys: string[], now = Date.now()) {
 }
 
 export async function listTrash(options: { cursor?: string } = {}) {
-  const parsed = await listPage(TRASH_PREFIX, { cursor: options.cursor, limit: 100 });
+  const parsed = await listPageForClient(TRASH_PREFIX, { cursor: options.cursor, limit: 100 });
   const files: TrashMedia[] = parsed.contents.flatMap(item => {
     const record = parseTrashKey(item.key);
     if (!record) return [];

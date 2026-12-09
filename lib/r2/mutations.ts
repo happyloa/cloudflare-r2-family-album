@@ -77,34 +77,48 @@ function buildUniqueFileNameForConflict(
   return buildUniqueFileName(baseName, extension, existingNames);
 }
 
-function normalizeStoredKey(key: string, label: string) {
+// 驗證並正規化已儲存的 key。輸入有問題一律丟 R2ActionError，route 才會回 400 與可顯示的訊息。
+function normalizeStoredKey(key: string) {
   const normalized = normalizePath(key);
-  if (!normalized) {
-    throw new Error(`Invalid ${label}`);
-  }
+  if (!normalized) throw new R2ActionError('項目路徑無效');
   if (isTrashPath(normalized)) throw new R2ActionError('垃圾桶路徑不能用於一般相簿操作');
-  if (hasPeriodOnlyPathSegment(normalized)) {
-    throw new Error(`${label} contains an unsafe period-only path segment`);
-  }
+  if (hasPeriodOnlyPathSegment(normalized)) throw new R2ActionError('項目路徑無效');
   return normalized;
 }
 
-function normalizeStoredPrefix(prefix: string, label: string) {
+function normalizeStoredPrefix(prefix: string) {
   const normalized = normalizePath(prefix);
   if (isTrashPath(normalized) || hasTrashSegment(normalized)) throw new R2ActionError('垃圾桶路徑不能用於一般相簿操作');
-  if (hasPeriodOnlyPathSegment(normalized)) {
-    throw new Error(`${label} contains an unsafe period-only path segment`);
-  }
+  if (hasPeriodOnlyPathSegment(normalized)) throw new R2ActionError('資料夾路徑無效');
   return normalized;
 }
 
-function normalizeNewName(value: string, label: string) {
+function normalizeNewName(value: string) {
   const normalized = sanitizeName(value);
   if (isTrashPath(normalized)) throw new R2ActionError('此名稱保留給垃圾桶使用');
-  if (!normalized || isPeriodOnlyPathSegment(normalized)) {
-    throw new Error(`Invalid ${label}`);
-  }
+  if (!normalized || isPeriodOnlyPathSegment(normalized)) throw new R2ActionError('名稱無效，請換一個名稱');
   return normalized;
+}
+
+// Workers Free 每次請求最多 1,000 次 R2 呼叫。搬一個物件要讀、寫各一次，另外還有列表、刪除來源與失敗時的回滾。
+// 超過就會做到一半失敗，回滾也跟著失敗，留下孤兒副本，所以在第一次寫入前先擋。Workers Paid 可用環境變數調高。
+const DEFAULT_FOLDER_OPERATION_OBJECTS = 450;
+
+/** 同一個請求裡所有資料夾共用，一次選多個資料夾時合併計算。 */
+type CopyBudget = { used: number };
+
+function getFolderOperationObjectLimit(value = process.env.MAX_FOLDER_OPERATION_OBJECTS) {
+  if (value === undefined || value === '') return DEFAULT_FOLDER_OPERATION_OBJECTS;
+  if (!/^\d{1,5}$/.test(value) || Number(value) < 1) throw new Error('MAX_FOLDER_OPERATION_OBJECTS must be a positive integer');
+  return Number(value);
+}
+
+function chargeCopyBudget(budget: CopyBudget, objectCount: number) {
+  budget.used += objectCount;
+  const limit = getFolderOperationObjectLimit();
+  if (budget.used > limit) {
+    throw new R2ActionError(`這次要搬移 ${budget.used} 個項目，超過單次上限 ${limit} 個。請分批選取，或先把大資料夾的內容分批移到別處。`);
+  }
 }
 
 function isSameOrDescendantPath(path: string, ancestor: string) {
@@ -180,7 +194,7 @@ async function listExistingFileNames(
   prefix: string,
   options: { excludeKey?: string } = {},
 ) {
-  const normalizedPrefix = normalizeStoredPrefix(prefix, "folder path");
+  const normalizedPrefix = normalizeStoredPrefix(prefix);
   const folderKey = buildFolderKey(normalizedPrefix);
   const { keys, folders } = await listDirectEntries(normalizedPrefix);
   const existingNames: ExistingNames = new Set<string>();
@@ -246,14 +260,14 @@ async function listDissolveDestinations(parent: string, targetKeys: string[]) {
 
 // 驗證並清理單一上傳檔名，回傳清理後的檔名（不含時間戳記前綴）
 function resolveUploadFileName(file: File) {
-  const sanitizedFileName = normalizeNewName(file.name, "file name");
+  const sanitizedFileName = normalizeNewName(file.name);
 
   if (sanitizedFileName.startsWith("..")) {
-    throw new Error("檔案名稱包含無效路徑片段");
+    throw new R2ActionError("檔案名稱包含無效路徑片段");
   }
 
   if (sanitizedFileName.length > MAX_FILE_NAME_LENGTH) {
-    throw new Error(`檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元`);
+    throw new R2ActionError(`檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元`);
   }
 
   return sanitizedFileName;
@@ -265,9 +279,9 @@ export async function uploadFilesToR2(
   files: ValidatedUploadFile[],
   targetPrefix = "",
 ): Promise<UploadFilesResult> {
-  const normalizedPrefix = normalizeStoredPrefix(targetPrefix, "target folder");
+  const normalizedPrefix = normalizeStoredPrefix(targetPrefix);
   if (getDepth(normalizedPrefix) > MAX_FOLDER_DEPTH) {
-    throw new Error("資料夾層數最多兩層，請選擇較淺的路徑");
+    throw new R2ActionError("資料夾層數最多兩層，請選擇較淺的路徑");
   }
 
   const folderKey = buildFolderKey(normalizedPrefix);
@@ -318,8 +332,8 @@ export async function uploadFilesToR2(
 
 // 建立空資料夾 (以 0-byte object 結尾 / 實作)
 export async function createFolder(prefix: string, name: string) {
-  const normalizedPrefix = normalizeStoredPrefix(prefix, "parent folder");
-  const normalizedName = normalizeNewName(name, "folder name");
+  const normalizedPrefix = normalizeStoredPrefix(prefix);
+  const normalizedName = normalizeNewName(name);
   const folderPath = normalizedPrefix
     ? `${normalizedPrefix}/${normalizedName}`
     : normalizedName;
@@ -351,15 +365,15 @@ async function relocateFile(sourceKey: string, targetKey: string, existingNames?
 
 // 重新命名檔案
 export async function renameFile(key: string, newName: string) {
-  const normalizedKey = normalizeStoredKey(key, "file key");
+  const normalizedKey = normalizeStoredKey(key);
   const parts = normalizedKey.split("/");
   const parent = parts.slice(0, -1).join("/");
 
   const currentName = parts[parts.length - 1] ?? "";
   const extension = extractExtension(currentName);
-  const sanitizedNewName = normalizeNewName(newName, "file name");
+  const sanitizedNewName = normalizeNewName(newName);
   const baseName = removeTrailingExtension(sanitizedNewName, extension);
-  const parentPrefix = normalizeStoredPrefix(parent, "parent folder");
+  const parentPrefix = normalizeStoredPrefix(parent);
   const existingNames = await listExistingFileNames(parentPrefix, { excludeKey: normalizedKey });
 
   // 保留上傳識別碼：key 的排序位置與上傳時間不變，大資料夾裡改名後的檔案不會跑到還沒載入的分頁。
@@ -372,12 +386,12 @@ export async function renameFile(key: string, newName: string) {
 }
 
 // 重新命名資料夾 (遞迴移動所有子項目)
-export async function renameFolder(key: string, newName: string) {
-  const normalizedKey = normalizeStoredKey(key, "folder key");
+export async function renameFolder(key: string, newName: string, budget: CopyBudget = { used: 0 }) {
+  const normalizedKey = normalizeStoredKey(key);
   const parts = normalizedKey.split("/");
   const parent = parts.slice(0, -1).join("/");
-  const parentPrefix = normalizeStoredPrefix(parent, "parent folder");
-  const normalizedName = normalizeNewName(newName, "folder name");
+  const parentPrefix = normalizeStoredPrefix(parent);
+  const normalizedName = normalizeNewName(newName);
   const newFolderPath = parent
     ? `${parentPrefix}/${normalizedName}`
     : normalizedName;
@@ -394,6 +408,7 @@ export async function renameFolder(key: string, newName: string) {
   const sourcePrefix = buildFolderKey(normalizedKey);
   const targetPrefix = buildFolderKey(newFolderPath);
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
+  chargeCopyBudget(budget, keys.length);
 
   await copyObjectsInBatches(
     keys.map((sourceKey) => ({
@@ -415,11 +430,11 @@ export async function renameFolder(key: string, newName: string) {
 
 // 移動檔案
 export async function moveFile(key: string, targetPrefix: string, options: { existingNames?: Set<string> } = {}) {
-  const normalizedKey = normalizeStoredKey(key, "file key");
+  const normalizedKey = normalizeStoredKey(key);
   const filename = normalizedKey.split("/").pop();
   if (!filename) throw new Error("Invalid file name");
 
-  const safeTargetPrefix = normalizeStoredPrefix(targetPrefix, "target folder");
+  const safeTargetPrefix = normalizeStoredPrefix(targetPrefix);
   if (normalizedKey.split('/').slice(0, -1).join('/') === safeTargetPrefix) {
     return relocateFile(normalizedKey, normalizedKey);
   }
@@ -437,12 +452,12 @@ export async function moveFile(key: string, targetPrefix: string, options: { exi
 }
 
 // 移動資料夾
-export async function moveFolder(key: string, targetPrefix: string) {
-  const normalizedKey = normalizeStoredKey(key, "folder key");
+export async function moveFolder(key: string, targetPrefix: string, budget: CopyBudget = { used: 0 }) {
+  const normalizedKey = normalizeStoredKey(key);
   const folderName = normalizedKey.split("/").pop();
   if (!folderName) throw new Error("Invalid folder");
 
-  const safeTargetPrefix = normalizeStoredPrefix(targetPrefix, "target folder");
+  const safeTargetPrefix = normalizeStoredPrefix(targetPrefix);
   const parent = normalizedKey.split("/").slice(0, -1).join("/");
 
   if (safeTargetPrefix === parent) {
@@ -467,6 +482,7 @@ export async function moveFolder(key: string, targetPrefix: string) {
   const targetPrefixKey = buildFolderKey(targetFolderPath);
 
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
+  chargeCopyBudget(budget, keys.length);
   const destinationKeys = keys.map(sourceKey => swapKeyPrefix(sourceKey, sourcePrefix, targetPrefixKey));
   if (getDepth(targetFolderPath) > MAX_FOLDER_DEPTH || destinationKeys.some(targetKey => {
     const folderPath = targetKey.endsWith('/') ? targetKey : targetKey.split('/').slice(0, -1).join('/');
@@ -492,14 +508,15 @@ export async function moveFolder(key: string, targetPrefix: string) {
 
 // 解包資料夾：把整個子樹「上移一層」到父層（保留子資料夾結構、含重名自動編號），
 // 再移除原本的資料夾與其標記。內容不會被刪除，較安全。
-async function dissolveFolder(folderKey: string) {
-  const normalizedKey = normalizeStoredKey(folderKey, "folder key");
+async function dissolveFolder(folderKey: string, budget: CopyBudget) {
+  const normalizedKey = normalizeStoredKey(folderKey);
   const parent = normalizedKey.split("/").slice(0, -1).join("/");
 
   const sourcePrefix = buildFolderKey(normalizedKey); // 例如 "trip/"
   const targetPrefixKey = buildFolderKey(parent); // 父層 "" 或 "2024/"
 
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
+  chargeCopyBudget(budget, keys.length);
   if (keys.length === 0) return;
 
   // 把 "trip/..." 換成父層前綴："trip/sub/x.jpg" → "sub/x.jpg"（root）或 "2024/sub/x.jpg"
@@ -547,15 +564,16 @@ async function dissolveFolder(folderKey: string) {
 
 // 媒體移入垃圾桶；資料夾仍解包到上一層，不刪除內容。
 export async function batchDelete(items: { key: string; isFolder: boolean }[]) {
-  for (const item of items) normalizeStoredKey(item.key, item.isFolder ? 'folder key' : 'file key');
+  for (const item of items) normalizeStoredKey(item.key);
   // 解散資料夾也要列表、複製與刪除，和媒體合計每次最多 10 項，與前端分批一致。
   if (items.length > MAX_TRASH_ITEMS_PER_REQUEST) throw new R2ActionError(`每次最多刪除 ${MAX_TRASH_ITEMS_PER_REQUEST} 個項目，請分批操作`);
-  const fileKeys = items.filter(item => !item.isFolder).map(item => normalizeStoredKey(item.key, 'file key'));
+  const fileKeys = items.filter(item => !item.isFolder).map(item => normalizeStoredKey(item.key));
   // 保留天數設定無效時，在動到任何資料夾之前就失敗。
   if (fileKeys.length) getTrashRetentionDays();
 
+  const budget: CopyBudget = { used: 0 };
   for (const item of items) {
-    if (item.isFolder) await dissolveFolder(item.key);
+    if (item.isFolder) await dissolveFolder(item.key, budget);
   }
   if (fileKeys.length) await trashFiles(fileKeys);
 
@@ -570,12 +588,13 @@ export async function batchMove(
   if (items.length > MAX_MOVE_ITEMS_PER_REQUEST) {
     throw new R2ActionError(`每次最多移動 ${MAX_MOVE_ITEMS_PER_REQUEST} 個項目，請分批操作`);
   }
-  const destination = normalizeStoredPrefix(targetPrefix, 'target folder');
-  for (const item of items) normalizeStoredKey(item.key, item.isFolder ? 'folder key' : 'file key');
+  const destination = normalizeStoredPrefix(targetPrefix);
+  for (const item of items) normalizeStoredKey(item.key);
   let existingNames: ExistingNames | undefined;
+  const budget: CopyBudget = { used: 0 };
   for (const item of items) {
     if (item.isFolder) {
-      const moved = await moveFolder(item.key, destination);
+      const moved = await moveFolder(item.key, destination, budget);
       // 檔案的目的地列表若已讀過，補上這次剛搬進來的資料夾名稱。
       existingNames?.folderNames?.add(moved.name);
     } else {

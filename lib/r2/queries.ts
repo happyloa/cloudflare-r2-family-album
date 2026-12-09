@@ -6,6 +6,7 @@ import {
   encodeKeyForUrl,
   inferType,
   listPage,
+  listPageForClient,
   R2ActionError,
 } from "./core";
 import { isTrashPath } from '../trash-policy';
@@ -34,7 +35,7 @@ export async function listMedia(prefix = "", options: ListMediaOptions = {}): Pr
   if (isTrashPath(normalizedPrefix)) throw new R2ActionError('垃圾桶須由管理模式查看', 403);
   const searchPrefix = buildFolderKey(normalizedPrefix);
 
-  const { folders, contents, nextCursor } = await listPage(searchPrefix, {
+  const { folders, contents, nextCursor } = await listPageForClient(searchPrefix, {
     cursor: options.cursor,
     delimiter: "/",
     limit: options.limit,

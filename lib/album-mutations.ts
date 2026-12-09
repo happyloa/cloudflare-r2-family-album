@@ -48,6 +48,9 @@ async function isPasswordCheck(request: Request): Promise<boolean> {
 }
 
 export function needsMutationCoordinator(request: Request): boolean {
-  // Include authenticated reads so auth state and the usage cache stay with writes.
-  return isWriteRequest(request) || /^\/api\/(?:upload|trash|media\/usage)\/?$/.test(new URL(request.url).pathname);
+  if (isWriteRequest(request)) return true;
+  // The router merges repeated slashes, so compare the path the way it will be routed.
+  const pathname = new URL(request.url).pathname.replace(/\/{2,}/g, '/');
+  // Every API read except public browsing is authenticated. Keep auth state and the usage cache with writes.
+  return pathname.startsWith('/api/') && !/^\/api\/media\/?$/.test(pathname);
 }

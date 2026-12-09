@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
   try {
     return json(await listTrash({ cursor }));
   } catch (error) {
+    if (error instanceof R2ActionError) return json({ error: error.message }, error.status);
     console.error('Failed to list trash', error);
     return json({ error: '無法載入垃圾桶，請稍後再試' }, 500);
   }
@@ -44,7 +45,8 @@ export async function POST(request: Request) {
         else await permanentlyDeleteTrashFile(key);
         completedKeys.push(key);
       } catch (error) {
-        console.error('Failed trash operation', { action, error });
+        // 409、410 這類逐項拒絕是預期中的結果，只記錄非預期的失敗。
+        if (!(error instanceof R2ActionError)) console.error('Failed trash operation', { action, error });
         failures.push({ key, error: error instanceof R2ActionError ? error.message : '操作失敗，請重新整理清單後確認結果' });
       }
     }));

@@ -8,7 +8,7 @@ const { requireAdmin, uploadFilesToR2 } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/ensure-admin', () => ({ requireAdmin }));
-vi.mock('@/lib/r2', () => ({ uploadFilesToR2 }));
+vi.mock('@/lib/r2', async () => ({ uploadFilesToR2, R2ActionError: (await import('@/lib/r2/core')).R2ActionError }));
 
 import { GET, POST } from '../../app/api/upload/route';
 
@@ -65,5 +65,18 @@ describe('/api/upload', () => {
       failures: [{ name: 'second.png' }],
       error: '部分檔案上傳失敗，已保留成功項目。',
     });
+  });
+
+
+  it('returns an input rejection from storage with its own status and message', async () => {
+    const { R2ActionError } = await import('@/lib/r2/core');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    uploadFilesToR2.mockRejectedValue(new R2ActionError('資料夾層數最多兩層，請選擇較淺的路徑'));
+
+    const response = await POST(createUploadRequest());
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: '資料夾層數最多兩層，請選擇較淺的路徑' });
+    expect(errors).not.toHaveBeenCalled();
   });
 });

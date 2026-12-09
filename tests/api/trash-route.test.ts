@@ -37,11 +37,27 @@ describe('trash API boundaries', () => {
   });
 
   it('reports partial failures without discarding successful results and deduplicates keys', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
     const other = key.replace('photo.jpg', 'other.jpg');
     mocks.restoreTrashFile.mockImplementation(async value => { if (value === other) throw new R2ActionError('原位置已有同名項目', 409); });
     const response = await POST(request({ action: 'restore', keys: [key, key, other] }));
     expect(await response.json()).toEqual({ completedKeys: [key], failures: [{ key: other, error: '原位置已有同名項目' }] });
     expect(mocks.restoreTrashFile).toHaveBeenCalledTimes(2);
+  });
+
+
+  it('answers expected rejections with their own status and logs only unexpected failures', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.listTrash.mockRejectedValueOnce(new R2ActionError('分頁已失效，請重新整理頁面', 400));
+    const expired = await GET(new NextRequest('https://album.test/api/trash?cursor=stale'));
+    expect(expired.status).toBe(400); expect(await expired.json()).toEqual({ error: '分頁已失效，請重新整理頁面' });
+    mocks.restoreTrashFile.mockRejectedValueOnce(new R2ActionError('原位置已有同名項目', 409));
+    await POST(request({ action: 'restore', keys: [key] }));
+    expect(errors).not.toHaveBeenCalled();
+    mocks.listTrash.mockRejectedValueOnce(new Error('R2 unavailable'));
+    const failed = await GET(new NextRequest('https://album.test/api/trash'));
+    expect(failed.status).toBe(500); expect(await failed.json()).toEqual({ error: '無法載入垃圾桶，請稍後再試' });
+    mocks.permanentlyDeleteTrashFile.mockRejectedValueOnce(new Error('R2 unavailable'));
+    await POST(request({ action: 'delete', keys: [key] }));
+    expect(errors).toHaveBeenCalledTimes(2);
   });
 });

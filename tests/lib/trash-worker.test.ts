@@ -59,3 +59,16 @@ it('serializes mutations and scheduled cleanup, releases failures and lets reads
   await failed; await second; await cleanup;
   expect(events).toEqual(['GET', 'PATCH', 'DELETE', 'cleanup']);
 });
+
+it('coordinates every API read except public browsing, however the slashes are written', async () => {
+  for (const path of ['//api/trash', '/api//trash', '/api/trash//', '/api//media/usage', '/api/media//usage', '/api/a-route-added-later']) {
+    const request = new Request(`https://album.test${path}`);
+    await worker.fetch(request, env, ctx);
+    expect(coordinator.fetch).toHaveBeenLastCalledWith(request);
+  }
+  coordinator.fetch.mockClear();
+  for (const path of ['/', '/api/media', '/api/media/', '//api/media', '/api/media?prefix=trip', '/_next/static/app.js', '/apiary']) {
+    await worker.fetch(new Request(`https://album.test${path}`), env, ctx);
+  }
+  expect(coordinator.fetch).not.toHaveBeenCalled();
+});

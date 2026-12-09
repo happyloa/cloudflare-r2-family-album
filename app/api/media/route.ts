@@ -184,8 +184,8 @@ export async function POST(request: NextRequest) {
     const folder = await createFolder(prefix, body.name);
     return NextResponse.json({ folder });
   } catch (error) {
-    console.error("Failed to create folder", error);
     if (error instanceof R2ActionError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error("Failed to create folder", error);
     return NextResponse.json({ error: "建立資料夾失敗" }, { status: 500 });
   }
 }
@@ -280,8 +280,8 @@ export async function PATCH(request: NextRequest) {
     const media = await moveFile(body.key, targetPrefix);
     return NextResponse.json({ media });
   } catch (error) {
-    console.error("Failed to rename item", error);
     if (error instanceof R2ActionError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error("Failed to update item", error);
     return NextResponse.json({ error: "操作失敗，請重新整理清單後確認結果。" }, { status: 500 });
   }
 }
@@ -312,8 +312,8 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ error: "未知的請求" }, { status: 400 });
   } catch (error) {
-    console.error("Failed to delete item", error);
     if (error instanceof R2ActionError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error("Failed to delete item", error);
     return NextResponse.json({ error: "刪除失敗" }, { status: 500 });
   }
 }

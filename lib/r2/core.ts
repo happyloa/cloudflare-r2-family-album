@@ -101,6 +101,20 @@ type ListPage = {
 };
 
 /**
+ * 讀一頁由前端帶游標進來的列表。改用 binding 前發出的游標格式不同，R2 會拒絕，前端重新整理即可取得新的。
+ * 內部翻頁用的是 R2 剛回傳的游標，不走這裡，原始錯誤才不會被改寫成「分頁已失效」。
+ */
+export async function listPageForClient(prefix: string, options: Parameters<typeof listPage>[1] = {}): Promise<ListPage> {
+  try {
+    return await listPage(prefix, options);
+  } catch (error) {
+    if (!options.cursor) throw error;
+    console.warn("Listing with a client cursor failed", error);
+    throw new R2ActionError("分頁已失效，請重新整理頁面", 400);
+  }
+}
+
+/**
  * 讀一頁列表。folders 只在指定 delimiter 時才有；
  * 預設排除與前綴相同的資料夾標記本身。
  */
@@ -108,19 +122,12 @@ export async function listPage(
   prefix: string,
   options: { cursor?: string; delimiter?: string; limit?: number; includePrefixObject?: boolean } = {},
 ): Promise<ListPage> {
-  let result: R2Objects;
-  try {
-    result = await getBucket().list({
-      prefix,
-      cursor: options.cursor,
-      delimiter: options.delimiter,
-      limit: options.limit,
-    });
-  } catch (error) {
-    // 改用 binding 前發出的分頁游標格式不同，前端重新整理即可取得新的游標。
-    if (options.cursor) throw new R2ActionError("分頁已失效，請重新整理頁面", 400);
-    throw error;
-  }
+  const result = await getBucket().list({
+    prefix,
+    cursor: options.cursor,
+    delimiter: options.delimiter,
+    limit: options.limit,
+  });
 
   const folders = result.delimitedPrefixes.map((prefixKey) => {
     const key = prefixKey.replace(/\/$/, "");

@@ -15,7 +15,7 @@ import { DAY_MS, parseTrashKey, TRASH_PREFIX } from '@/lib/trash-policy';
 
 describe('R2 operations with an isolated fake bucket', () => {
   beforeEach(() => {
-    bucket.reset(); clearUsageCache();
+    bucket.reset(); clearUsageCache(); vi.unstubAllEnvs();
     vi.stubEnv('TRASH_RETENTION_DAYS', '15');
     vi.stubEnv('R2_PUBLIC_BASE', 'https://media.test');
   });
@@ -385,5 +385,69 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect((await listTrash()).files.map(file => file.originalKey)).toEqual(['future.jpg']);
     expect(ops('list')).toHaveLength(3);
     await expect(permanentlyDeleteTrashFile('ordinary.jpg')).rejects.toThrow();
+  });
+
+
+  it('refuses folder operations too large for one request before the first write', async () => {
+    vi.stubEnv('MAX_FOLDER_OPERATION_OBJECTS', '3');
+    for (const key of ['big/', 'big/1.jpg', 'big/2.jpg', 'big/3.jpg', 'small/', 'small/a.jpg', 'other/', 'other/b.jpg', 't/']) storage.set(key, 1);
+    const before = Object.fromEntries(storage);
+    await expect(renameFolder('big', 'renamed')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('4 個項目') });
+    await expect(moveFolder('big', 't')).rejects.toMatchObject({ status: 400 });
+    await expect(batchDelete([{ key: 'big', isFolder: true }])).rejects.toMatchObject({ status: 400 });
+    expect(ops('put')).toHaveLength(0); expect(ops('delete')).toHaveLength(0);
+    expect(Object.fromEntries(storage)).toEqual(before);
+    // 一次選多個資料夾時合併計算：第一個搬完，第二個在寫入前被擋下。
+    await expect(batchMove([{ key: 'small', isFolder: true }, { key: 'other', isFolder: true }], 't')).rejects.toMatchObject({ status: 400 });
+    expect(storage.has('t/small/a.jpg')).toBe(true); expect(storage.has('other/b.jpg')).toBe(true); expect(storage.has('t/other/b.jpg')).toBe(false);
+    vi.stubEnv('MAX_FOLDER_OPERATION_OBJECTS', 'many');
+    await expect(renameFolder('other', 'renamed')).rejects.toThrow('MAX_FOLDER_OPERATION_OBJECTS');
+    expect(storage.has('other/b.jpg')).toBe(true);
+  });
+
+  it('keeps the largest allowed folder inside the Workers Free limit of 1,000 R2 calls per request', async () => {
+    // 留約 50 次給同一批的其他項目與失敗時的回滾。
+    const fill = (folder: string) => { storage.set(`${folder}/`, 0); for (let index = 0; index < 449; index++) storage.set(`${folder}/${index}.jpg`, 1); };
+    fill('a'); storage.set('t/', 0);
+    await renameFolder('a', 'b');
+    expect(bucket.requests).toBeLessThan(950); bucket.requests = 0;
+    await moveFolder('b', 't');
+    expect(bucket.requests).toBeLessThan(950); bucket.requests = 0;
+    await batchDelete([{ key: 't/b', isFolder: true }]);
+    expect(bucket.requests).toBeLessThan(950);
+    expect([...storage.keys()].filter(key => key.startsWith('t/') && key.endsWith('.jpg'))).toHaveLength(449);
+    storage.set('t/extra.jpg', 1); storage.set('t/extra-2.jpg', 1);
+    await expect(renameFolder('t', 'u')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('上限 450 個') });
+  });
+
+  it('reports invalid input as a 400 the interface can show', async () => {
+    const upload = (name: string, prefix = '') => uploadFilesToR2([{ file: new File(['x'], name, { type: 'image/png' }), contentType: 'image/png' }], prefix);
+    await expect(upload('..a.png')).rejects.toMatchObject({ status: 400, message: '檔案名稱包含無效路徑片段' });
+    await expect(upload(`${'a'.repeat(252)}.png`)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('255') });
+    await expect(upload('***')).rejects.toMatchObject({ status: 400, message: '名稱無效，請換一個名稱' });
+    await expect(upload('a.png', 'a/b/c')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('兩層') });
+    await expect(renameFile('/', 'b.jpg')).rejects.toMatchObject({ status: 400, message: '項目路徑無效' });
+    await expect(batchDelete([{ key: '/', isFolder: false }])).rejects.toMatchObject({ status: 400, message: '項目路徑無效' });
+    await expect(createFolder('a/../b', 'trip')).rejects.toMatchObject({ status: 400, message: '資料夾路徑無效' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('calls only a failing client cursor an expired page and keeps the original error for internal paging', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fail = (message: string) => () => { throw new Error(message); };
+    listResponses.push(fail('invalid cursor'));
+    await expect(listMedia('', { cursor: 'stale' })).rejects.toMatchObject({ status: 400, message: '分頁已失效，請重新整理頁面' });
+    listResponses.push(fail('invalid cursor'));
+    await expect(listTrash({ cursor: 'stale' })).rejects.toMatchObject({ status: 400, message: '分頁已失效，請重新整理頁面' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    listResponses.push(fail('R2 unavailable'));
+    await expect(listMedia('')).rejects.toThrow('R2 unavailable');
+    // 內部翻頁第二頁失敗時，錯誤原樣往上丟。
+    listResponses.push(() => ({ objects: [], delimitedPrefixes: [], truncated: true, cursor: 'next' }) as R2Objects, fail('R2 unavailable'));
+    await expect(calculateBucketUsage()).rejects.toThrow('R2 unavailable');
+    storage.set('a/photo.jpg', 1);
+    listResponses.push(() => ({ objects: [], delimitedPrefixes: [], truncated: true, cursor: 'next' }) as R2Objects, fail('R2 unavailable'));
+    await expect(renameFolder('a', 'b')).rejects.toThrow('R2 unavailable');
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });

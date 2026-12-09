@@ -37,13 +37,21 @@ describe('media API boundaries', () => {
     expect(mocks.createFolder).not.toHaveBeenCalled(); expect(mocks.batchDelete).not.toHaveBeenCalled();
   });
 
-  it('returns actionable destination conflicts and subtree depth errors', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('returns actionable destination conflicts and subtree depth errors without logging them as faults', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.createFolder.mockRejectedValue(new R2ActionError('目的地已存在', 409));
     const conflict = await POST(request('POST', { action: 'create-folder', name: 'trip' }));
     expect(conflict.status).toBe(409); expect(await conflict.json()).toEqual({ error: '目的地已存在' });
     mocks.moveFolder.mockRejectedValue(new R2ActionError('子資料夾會超過兩層'));
     const invalidMove = await PATCH(request('PATCH', { action: 'move', key: 'trip', isFolder: true, targetPrefix: 'year' }));
     expect(invalidMove.status).toBe(400); expect(await invalidMove.json()).toEqual({ error: '子資料夾會超過兩層' });
+    mocks.batchDelete.mockRejectedValue(new R2ActionError('項目路徑無效'));
+    const invalidKey = await DELETE(request('DELETE', { action: 'batch-delete', items: [{ key: '/' }] }));
+    expect(invalidKey.status).toBe(400); expect(await invalidKey.json()).toEqual({ error: '項目路徑無效' });
+    expect(errors).not.toHaveBeenCalled();
+    mocks.batchDelete.mockRejectedValue(new Error('R2 unavailable'));
+    const fault = await DELETE(request('DELETE', { action: 'batch-delete', items: [{ key: 'photo.jpg' }] }));
+    expect(fault.status).toBe(500); expect(await fault.json()).toEqual({ error: '刪除失敗' });
+    expect(errors).toHaveBeenCalledTimes(1);
   });
 });
