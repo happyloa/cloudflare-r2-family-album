@@ -55,9 +55,13 @@ try {
 
   // A slow upload holds the write queue. The password check writes nothing and must not wait behind it.
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const slowBytes = new Uint8Array(await new Request(uploadRequest.url, { method: 'POST', body: form }).arrayBuffer());
+  // Headers and bytes must come from the same Request: each one encodes the form with its own multipart boundary.
+  const slowRequest = new Request(uploadRequest.url, {
+    method: 'POST', headers: { 'x-admin-token': testBindings.ADMIN_ACCESS_TOKEN }, body: form,
+  });
+  const slowBytes = new Uint8Array(await slowRequest.arrayBuffer());
   const slowUpload = mf.dispatchFetch(uploadRequest.url, {
-    method: 'POST', headers: uploadRequest.headers, duplex: 'half',
+    method: 'POST', headers: slowRequest.headers, duplex: 'half',
     body: new ReadableStream({
       async start(controller) {
         controller.enqueue(slowBytes.slice(0, 40));
