@@ -106,6 +106,7 @@ const DEFAULT_FOLDER_OPERATION_OBJECTS = 450;
 
 /** 同一個請求裡所有資料夾共用，一次選多個資料夾時合併計算。 */
 type CopyBudget = { used: number };
+const newCopyBudget = (): CopyBudget => ({ used: 0 });
 
 function getFolderOperationObjectLimit(value = process.env.MAX_FOLDER_OPERATION_OBJECTS) {
   if (value === undefined || value === '') return DEFAULT_FOLDER_OPERATION_OBJECTS;
@@ -113,7 +114,7 @@ function getFolderOperationObjectLimit(value = process.env.MAX_FOLDER_OPERATION_
   return Number(value);
 }
 
-function chargeCopyBudget(budget: CopyBudget, objectCount: number) {
+function chargeCopyBudget(objectCount: number, budget: CopyBudget = newCopyBudget()) {
   budget.used += objectCount;
   const limit = getFolderOperationObjectLimit();
   if (budget.used > limit) {
@@ -386,7 +387,7 @@ export async function renameFile(key: string, newName: string) {
 }
 
 // 重新命名資料夾 (遞迴移動所有子項目)
-export async function renameFolder(key: string, newName: string, budget: CopyBudget = { used: 0 }) {
+export async function renameFolder(key: string, newName: string, budget?: CopyBudget) {
   const normalizedKey = normalizeStoredKey(key);
   const parts = normalizedKey.split("/");
   const parent = parts.slice(0, -1).join("/");
@@ -408,7 +409,7 @@ export async function renameFolder(key: string, newName: string, budget: CopyBud
   const sourcePrefix = buildFolderKey(normalizedKey);
   const targetPrefix = buildFolderKey(newFolderPath);
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
-  chargeCopyBudget(budget, keys.length);
+  chargeCopyBudget(keys.length, budget);
 
   await copyObjectsInBatches(
     keys.map((sourceKey) => ({
@@ -452,7 +453,7 @@ export async function moveFile(key: string, targetPrefix: string, options: { exi
 }
 
 // 移動資料夾
-export async function moveFolder(key: string, targetPrefix: string, budget: CopyBudget = { used: 0 }) {
+export async function moveFolder(key: string, targetPrefix: string, budget?: CopyBudget) {
   const normalizedKey = normalizeStoredKey(key);
   const folderName = normalizedKey.split("/").pop();
   if (!folderName) throw new Error("Invalid folder");
@@ -482,7 +483,7 @@ export async function moveFolder(key: string, targetPrefix: string, budget: Copy
   const targetPrefixKey = buildFolderKey(targetFolderPath);
 
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
-  chargeCopyBudget(budget, keys.length);
+  chargeCopyBudget(keys.length, budget);
   const destinationKeys = keys.map(sourceKey => swapKeyPrefix(sourceKey, sourcePrefix, targetPrefixKey));
   if (getDepth(targetFolderPath) > MAX_FOLDER_DEPTH || destinationKeys.some(targetKey => {
     const folderPath = targetKey.endsWith('/') ? targetKey : targetKey.split('/').slice(0, -1).join('/');
@@ -516,7 +517,7 @@ async function dissolveFolder(folderKey: string, budget: CopyBudget) {
   const targetPrefixKey = buildFolderKey(parent); // 父層 "" 或 "2024/"
 
   const keys = await collectKeys(normalizedKey, { includePrefixObject: true });
-  chargeCopyBudget(budget, keys.length);
+  chargeCopyBudget(keys.length, budget);
   if (keys.length === 0) return;
 
   // 把 "trip/..." 換成父層前綴："trip/sub/x.jpg" → "sub/x.jpg"（root）或 "2024/sub/x.jpg"
@@ -571,7 +572,7 @@ export async function batchDelete(items: { key: string; isFolder: boolean }[]) {
   // 保留天數設定無效時，在動到任何資料夾之前就失敗。
   if (fileKeys.length) getTrashRetentionDays();
 
-  const budget: CopyBudget = { used: 0 };
+  const budget = newCopyBudget();
   for (const item of items) {
     if (item.isFolder) await dissolveFolder(item.key, budget);
   }
@@ -591,7 +592,7 @@ export async function batchMove(
   const destination = normalizeStoredPrefix(targetPrefix);
   for (const item of items) normalizeStoredKey(item.key);
   let existingNames: ExistingNames | undefined;
-  const budget: CopyBudget = { used: 0 };
+  const budget = newCopyBudget();
   for (const item of items) {
     if (item.isFolder) {
       const moved = await moveFolder(item.key, destination, budget);
