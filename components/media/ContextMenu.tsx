@@ -8,7 +8,6 @@ export type ContextMenuItem =
       label: string;
       icon?: string;
       danger?: boolean;
-      disabled?: boolean;
       onSelect: () => void;
     }
   | { type: 'separator' };
@@ -47,9 +46,7 @@ export function ContextMenu({
     if (!open) return;
 
     const getMenuItems = () =>
-      Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []).filter(
-        (item) => !item.disabled
-      );
+      Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
 
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusTimer = window.setTimeout(() => {
@@ -109,28 +106,26 @@ export function ContextMenu({
       onContextMenu={(event) => event.preventDefault()}
     >
       {items.map((item, index) => {
-        if ('type' in item && item.type === 'separator') {
+        if (item.type === 'separator') {
           return <div key={`sep-${index}`} className="my-1 h-px bg-surface-700/60" />;
         }
-        const entry = item as Extract<ContextMenuItem, { label: string }>;
         return (
           <button
-            key={entry.label}
+            key={item.label}
             role="menuitem"
             type="button"
-            disabled={entry.disabled}
-            className={`flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              entry.danger
+            className={`flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium transition-colors ${
+              item.danger
                 ? 'text-red-300 hover:bg-red-500/15'
                 : 'text-surface-100 hover:bg-primary-500/15 hover:text-primary-100'
             }`}
             onClick={() => {
               onClose();
-              entry.onSelect();
+              item.onSelect();
             }}
           >
-            {entry.icon ? <span className="w-5 text-center text-base leading-none" aria-hidden>{entry.icon}</span> : null}
-            <span>{entry.label}</span>
+            {item.icon ? <span className="w-5 text-center text-base leading-none" aria-hidden>{item.icon}</span> : null}
+            <span>{item.label}</span>
           </button>
         );
       })}

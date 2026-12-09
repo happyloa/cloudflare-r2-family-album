@@ -1,7 +1,4 @@
-import { Suspense } from 'react';
-
 import { MediaGrid } from '@/components/MediaGrid';
-import { MediaSkeleton } from '@/components/media/MediaSkeleton';
 
 type HomeProps = {
   searchParams: Promise<{ folder?: string | string[] }>;
@@ -17,10 +14,8 @@ export default async function Home({ searchParams }: HomeProps) {
 
   return (
     <section className="space-y-8" aria-label="家庭相簿首頁">
-      {/* 媒體列表區塊：使用 Suspense 處理載入狀態 */}
-      <Suspense fallback={<MediaSkeleton isRootLevel={initialPrefix === ''} />}>
-        <MediaGrid initialPrefix={initialPrefix} />
-      </Suspense>
+      {/* 媒體列表區塊：載入中的骨架由 MediaGrid 自己顯示 */}
+      <MediaGrid initialPrefix={initialPrefix} />
     </section>
   );
 }

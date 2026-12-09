@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 
 import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
@@ -11,35 +11,16 @@ export function ConfirmDialog({
   onClose
 }: {
   request: ConfirmRequest | null;
-  onClose: (value: boolean) => void | Promise<void>;
+  onClose: (value: boolean) => void;
 }) {
-  const [submitting, setSubmitting] = useState(false);
   const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(request), {
-    onEscape: () => { if (!submitting) void onClose(false); }
+    onEscape: () => onClose(false)
   });
   const titleId = useId();
   const descriptionId = useId();
   const backdrop = useBackdropClose();
 
-  useEffect(() => {
-    setSubmitting(false);
-  }, [request]);
-
-  const handleCancel = () => {
-    if (!submitting) {
-      void onClose(false);
-    }
-  };
-
-  const handleConfirm = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    try {
-      await onClose(true);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const handleCancel = () => onClose(false);
 
   if (!request) return null;
 
@@ -54,7 +35,6 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      aria-busy={submitting}
     >
       <div
         ref={dialogRef}
@@ -72,24 +52,19 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={handleCancel}
-            disabled={submitting}
-            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 cursor-pointer"
           >
-            {request.cancelLabel}
+            取消
           </button>
           <button
             type="button"
-            onClick={() => void handleConfirm()}
-            disabled={submitting}
-            className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+            onClick={() => onClose(true)}
+            className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors cursor-pointer ${
               request.danger
                 ? 'bg-red-700 ring-1 ring-red-400/40 hover:bg-red-600'
                 : 'bg-primary-700 ring-1 ring-primary-400/40 hover:bg-primary-600'
             }`}
           >
-            {submitting ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/70 border-t-transparent" aria-hidden />
-            ) : null}
             <span>{request.confirmLabel}</span>
           </button>
         </div>

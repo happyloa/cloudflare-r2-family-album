@@ -22,11 +22,11 @@ export function getTrashRetentionDays(value = process.env.TRASH_RETENTION_DAYS) 
 }
 
 export function parseTrashKey(key: string) {
-  const match = /^\.family-album-trash\/(\d{13})\/(\d{13})-([a-f0-9-]{36})\/(.+)$/.exec(key);
-  if (!match || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(match[3])) return null;
+  const match = /^\.family-album-trash\/(\d{13})\/(\d{13})-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/(.+)$/.exec(key);
+  if (!match) return null;
   const expiresAt = Number(match[1]);
   const trashedAt = Number(match[2]);
-  const originalKey = match[4];
+  const originalKey = match[3];
   if (expiresAt <= trashedAt || expiresAt - trashedAt > 365 * DAY_MS ||
       originalKey.endsWith('/') || originalKey.startsWith('/') || originalKey.includes('//') ||
       /[\u0000-\u001f]/.test(originalKey) || hasPeriodOnlyPathSegment(originalKey) || isTrashPath(originalKey)) return null;

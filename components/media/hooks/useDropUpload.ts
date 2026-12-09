@@ -14,7 +14,6 @@ type ConfirmFn = (opts: {
   title?: string;
   message: string;
   confirmLabel?: string;
-  cancelLabel?: string;
   danger?: boolean;
 }) => Promise<boolean>;
 

@@ -11,7 +11,6 @@ export type ConfirmRequest = {
   title: string;
   message: string;
   confirmLabel: string;
-  cancelLabel: string;
   danger: boolean;
   resolve: (value: boolean) => void;
 };
@@ -27,13 +26,12 @@ export function useDialogs() {
 
   const openPassword = useCallback(
     (opts: {
-      title?: string;
       message?: string;
       onSubmit: (value: string) => Promise<boolean>;
     }) =>
       new Promise<boolean>((resolve) => {
         setPasswordReq({
-          title: opts.title ?? '需要管理密碼',
+          title: '需要管理密碼',
           message: opts.message ?? '請輸入管理密碼以繼續',
           onSubmit: opts.onSubmit,
           resolve
@@ -47,7 +45,6 @@ export function useDialogs() {
       title?: string;
       message: string;
       confirmLabel?: string;
-      cancelLabel?: string;
       danger?: boolean;
     }) =>
       new Promise<boolean>((resolve) => {
@@ -55,7 +52,6 @@ export function useDialogs() {
           title: opts.title ?? '請確認',
           message: opts.message,
           confirmLabel: opts.confirmLabel ?? '確認',
-          cancelLabel: opts.cancelLabel ?? '取消',
           danger: Boolean(opts.danger),
           resolve
         });
