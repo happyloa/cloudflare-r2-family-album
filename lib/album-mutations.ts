@@ -1,3 +1,5 @@
+import { albumContext, withUsage } from './album-context';
+import { pruneSessions } from './admin-session';
 import { DurableObject } from 'cloudflare:workers';
 import handler from 'vinext/server/fetch-handler';
 import { purgeExpiredTrash } from './r2/trash';
@@ -14,15 +16,24 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
   }
 
   fetch(request: Request): Promise<Response> {
-    const execute = () => handler.fetch(request, this.env, this.ctx);
-    if (!isWriteRequest(request)) return execute();
+    const storage = this.ctx.storage;
+    const dispatch = async (): Promise<Response> => handler.fetch(request, this.env, this.ctx);
+    const execute = () => withUsage(storage, dispatch);
+    const read = () => albumContext.run({ storage, delta: 0 }, dispatch);
+    if (new URL(request.url).pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') === '/api/media/usage') {
+      return this.run(execute);
+    }
+    if (!isWriteRequest(request)) return read();
     // Every other write joins the queue synchronously, in arrival order.
     if (!mayBePasswordCheck(request)) return this.run(execute);
-    return isPasswordCheck(request).then(skip => (skip ? execute() : this.run(execute)));
+    return isPasswordCheck(request).then(skip => (skip ? read() : this.run(execute)));
   }
 
   cleanup(): Promise<number> {
-    return this.run(() => purgeExpiredTrash());
+    return this.run(async () => {
+      await pruneSessions(this.ctx.storage);
+      return withUsage(this.ctx.storage, () => purgeExpiredTrash());
+    });
   }
 }
 

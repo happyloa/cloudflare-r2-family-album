@@ -1,7 +1,8 @@
+import { recordBytes } from '../album-context';
 import {
   type MediaFile, R2ActionError,
   copyObjectWithinBucket, deleteObjects, encodeKeyForUrl, inferType,
-  listPage, listPageForClient, objectExists, prefixHasObjects,
+  getBucket, thumbnailKey, listPage, listPageForClient, objectExists, prefixHasObjects,
 } from './core';
 import { hasPeriodOnlyPathSegment, getDepth, normalizePath } from '../path';
 import { MAX_FOLDER_DEPTH } from '../constants';
@@ -37,11 +38,12 @@ export async function trashFiles(keys: string[], now = Date.now()) {
 }
 
 export async function listTrash(options: { cursor?: string } = {}) {
-  const parsed = await listPageForClient(TRASH_PREFIX, { cursor: options.cursor, limit: 100 });
+  const parsed = await listPageForClient(TRASH_PREFIX, { cursor: options.cursor, limit: 100, metadata: true });
   const files: TrashMedia[] = parsed.contents.flatMap(item => {
     const record = parseTrashKey(item.key);
     if (!record) return [];
-    return [{ ...item, url: encodeKeyForUrl(item.key),
+    return [{ ...item, url: encodeKeyForUrl(item.key, true),
+      thumbnailUrl: thumbnailKey(item.customMetadata) ? encodeKeyForUrl(item.key, true) + '&thumb=1' : undefined,
       type: inferType(record.originalKey), originalKey: record.originalKey,
       trashedAt: new Date(record.trashedAt).toISOString(), expiresAt: new Date(record.expiresAt).toISOString(),
     }];
@@ -73,8 +75,26 @@ export async function restoreTrashFile(key: string, now = Date.now()) {
 
 export async function permanentlyDeleteTrashFile(key: string) {
   requireTrashRecord(key);
-  await deleteObjects([key]);
+  const object = await getBucket().head(key);
+  if (object) await removeTrashObjects([object]);
   clearUsageCache();
+}
+
+async function removeTrashObjects(objects: { key: string; size: number; customMetadata?: Record<string, string> }[]) {
+  const keys = objects.map(object => object.key);
+  let bytes = 0;
+  for (const object of objects) {
+    bytes += object.size;
+    const thumb = thumbnailKey(object.customMetadata);
+    if (thumb) {
+      keys.push(thumb);
+      const size = Number(object.customMetadata?.albumthumbsize);
+      if (Number.isSafeInteger(size) && size > 0) bytes += size;
+      else recordBytes();
+    }
+  }
+  await deleteObjects(keys);
+  recordBytes(-bytes);
 }
 
 /** 每次最多讀五頁，每頁一百筆；只清理本功能建立且已到期的媒體。 */
@@ -82,12 +102,12 @@ export async function purgeExpiredTrash(now = Date.now()) {
   let cursor: string | undefined;
   let deleted = 0;
   for (let page = 0; page < 5; page++) {
-    const result = await listPage(TRASH_PREFIX, { cursor, limit: 100 });
+    const result = await listPage(TRASH_PREFIX, { cursor, limit: 100, metadata: true });
     const expired = result.contents.filter(item => {
       const record = parseTrashKey(item.key);
       return record && record.expiresAt <= now;
-    }).map(item => item.key);
-    if (expired.length) { await deleteObjects(expired); deleted += expired.length; clearUsageCache(); }
+    });
+    if (expired.length) { await removeTrashObjects(expired); deleted += expired.length; clearUsageCache(); }
     // 到期時間是 key 的第一段，後續頁面不會有更早到期的項目。
     if (result.contents.some(item => { const record = parseTrashKey(item.key); return record && record.expiresAt > now; }) || !result.nextCursor) break;
     cursor = result.nextCursor;

@@ -1,3 +1,5 @@
+import { recordBytes } from '../album-context';
+import { THUMB_PREFIX } from '../trash-policy';
 import { MAX_FOLDER_DEPTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from "@/lib/constants";
 import type { ValidatedUploadFile } from "@/lib/upload/media-validation";
 
@@ -11,7 +13,7 @@ import {
   copyObjectWithinBucket,
   deleteObjects,
   encodeKeyForUrl,
-  inferType,
+  inferType, thumbnailKey,
   listDirectEntries,
   objectExists,
   prefixHasObjects,
@@ -286,20 +288,32 @@ export async function uploadFilesToR2(
 
   const folderKey = buildFolderKey(normalizedPrefix);
   // 隨機識別碼讓每個 key 都不重複，不必列出資料夾或做衝突改名。
-  const prepared = files.map(({ file, contentType }) => ({
+  const prepared = files.map(({ file, contentType, thumbnail }) => ({
+    thumbnail,
     file,
     contentType,
     key: `${folderKey}${Date.now()}-${crypto.randomUUID()}-${resolveUploadFileName(file)}`,
   }));
 
   const results = await Promise.allSettled(
-    prepared.map(async ({ file, contentType, key }) => {
+    prepared.map(async ({ file, contentType, key, thumbnail }) => {
       // 只使用 server 驗證過的 MIME，不能信任 client 宣告的 File.type。
-      await putObject(key, file, contentType);
+      const id = thumbnail ? crypto.randomUUID() : undefined;
+      try {
+        if (thumbnail && id) await putObject(THUMB_PREFIX + id, thumbnail, thumbnail.type);
+        await putObject(key, file, contentType, thumbnail && id
+          ? { albumthumb: id, albumthumbsize: String(thumbnail.size) } : undefined);
+        recordBytes(file.size + (thumbnail?.size ?? 0));
+      } catch (error) {
+        recordBytes();
+        if (id) await deleteObjects([THUMB_PREFIX + id]).catch(() => {});
+        throw error;
+      }
 
       return {
         key,
         url: encodeKeyForUrl(key),
+        ...(id ? { thumbnailUrl: encodeKeyForUrl(key) + '&thumb=1' } : {}),
         type: inferType(key, contentType),
         size: file.size,
         lastModified: new Date().toISOString(),
@@ -350,15 +364,18 @@ export async function createFolder(prefix: string, name: string) {
 
 // 檔案重新命名與移動共用複製、確認、刪除來源的流程。
 async function relocateFile(sourceKey: string, targetKey: string, existingNames?: ExistingNames): Promise<MediaFile> {
+  let hasThumb = false;
   if (sourceKey !== targetKey) {
     await assertFileDestinationDoesNotConflictWithFolder(targetKey, existingNames);
-    await copyObjectWithinBucket(sourceKey, targetKey);
+    const copied = await copyObjectWithinBucket(sourceKey, targetKey);
+    hasThumb = Boolean(thumbnailKey(copied.customMetadata));
     await deleteObjects([sourceKey]);
     clearUsageCache();
   }
   return {
     key: targetKey,
     url: encodeKeyForUrl(targetKey),
+    ...(hasThumb ? { thumbnailUrl: encodeKeyForUrl(targetKey) + '&thumb=1' } : {}),
     type: inferType(targetKey),
   };
 }

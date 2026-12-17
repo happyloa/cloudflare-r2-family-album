@@ -1,16 +1,17 @@
 import { hasPeriodOnlyPathSegment, normalizePath } from './path';
 
 export const TRASH_PREFIX = '.family-album-trash/';
+export const THUMB_PREFIX = '.family-album-thumbs/';
 export const DAY_MS = 86_400_000;
 
 export function isTrashPath(key: string) {
   const normalized = normalizePath(key);
-  return normalized === TRASH_PREFIX.slice(0, -1) || normalized.startsWith(TRASH_PREFIX);
+  return [TRASH_PREFIX, THUMB_PREFIX].some(prefix => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix));
 }
 
 // 目的地任何一層叫 .family-album-trash 都不行：之後搬到根目錄就會變成真正的垃圾桶路徑。
 export function hasTrashSegment(key: string) {
-  return normalizePath(key).split('/').includes(TRASH_PREFIX.slice(0, -1));
+  return normalizePath(key).split('/').some(part => isTrashPath(part));
 }
 
 export function getTrashRetentionDays(value = process.env.TRASH_RETENTION_DAYS) {

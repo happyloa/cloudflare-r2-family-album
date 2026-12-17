@@ -1,10 +1,11 @@
+import { albumContext, persistentUsage } from '../album-context';
 import {
   BucketUsage,
   MediaFile,
   MediaListing,
   buildFolderKey,
   encodeKeyForUrl,
-  inferType,
+  inferType, thumbnailKey,
   listPage,
   listPageForClient,
   R2ActionError,
@@ -12,7 +13,7 @@ import {
 import { isTrashPath } from '../trash-policy';
 import { normalizePath } from '../path';
 
-// R2 容量統計記憶體快取（容量查詢經 ALBUM_MUTATIONS 處理，快取存在該 Durable Object 的記憶體，重新啟動後歸零，僅為盡力而為的快取）
+// Worker 使用 Durable Object 的持久統計。直接呼叫此函式時，仍共用短期快取及正在進行的掃描。
 let cachedUsage: { totalBytes: number; timestamp: number } | null = null;
 let usageRequest: Promise<BucketUsage> | null = null;
 let usageVersion = 0;
@@ -36,6 +37,7 @@ export async function listMedia(prefix = "", options: ListMediaOptions = {}): Pr
   const searchPrefix = buildFolderKey(normalizedPrefix);
 
   const { folders, contents, nextCursor } = await listPageForClient(searchPrefix, {
+    metadata: true,
     cursor: options.cursor,
     delimiter: "/",
     limit: options.limit,
@@ -44,6 +46,7 @@ export async function listMedia(prefix = "", options: ListMediaOptions = {}): Pr
   const files: MediaFile[] = contents.filter(item => !isTrashPath(item.key)).map((item) => ({
     key: item.key,
     url: encodeKeyForUrl(item.key),
+    ...(thumbnailKey(item.customMetadata) ? { thumbnailUrl: encodeKeyForUrl(item.key) + '&thumb=1' } : {}),
     type: inferType(item.key),
     size: item.size,
     lastModified: item.lastModified,
@@ -59,6 +62,7 @@ export async function listMedia(prefix = "", options: ListMediaOptions = {}): Pr
 
 // 計算整個 Bucket 的已使用容量（以位元組為單位）
 export async function calculateBucketUsage(force = false): Promise<BucketUsage> {
+  if (albumContext.getStore()) return persistentUsage(force, scanBucketUsage);
   const now = Date.now();
   if (!force && cachedUsage && now - cachedUsage.timestamp < CACHE_TTL_MS) {
     return { totalBytes: cachedUsage.totalBytes } satisfies BucketUsage;

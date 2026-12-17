@@ -1,3 +1,4 @@
+import { validSession } from './admin-session';
 import { NextResponse } from "next/server";
 import { timingSafeEqual as compareBuffers } from 'node:crypto';
 
@@ -97,6 +98,7 @@ function getClientIp(request: Request): string {
  */
 export async function requireAdmin(
   request: Request,
+  preview = false,
 ): Promise<NextResponse | null> {
   const ip = getClientIp(request);
   const key = `${RATE_LIMIT_KEY_PREFIX}:${ip}`;
@@ -124,6 +126,19 @@ export async function requireAdmin(
   }
 
   const providedToken = request.headers.get("x-admin-token");
+  const origin = request.headers.get('origin');
+  const site = request.headers.get('sec-fetch-site');
+  if ((origin && origin !== new URL(request.url).origin) || (site && !['same-origin', 'none'].includes(site))) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  const cookiePreview = preview && request.method === 'GET' && site === 'same-origin' && !providedToken;
+  if (cookiePreview || providedToken?.startsWith('session.')) {
+    if (await validSession(request, providedToken ?? '', adminToken)) return null;
+    // 密碼也可能以 session. 開頭，仍須經過密碼比對及失敗次數限制。
+    if (cookiePreview || !adminToken.startsWith('session.')) {
+      return NextResponse.json({ error: 'Session expired' }, { status: 401 });
+    }
+  }
   if (!providedToken || !timingSafeEqual(providedToken, adminToken)) {
     const failures = increment(key);
     if (failures >= MAX_FAILURES) {

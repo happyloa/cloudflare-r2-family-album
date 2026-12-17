@@ -17,7 +17,6 @@ describe('R2 operations with an isolated fake bucket', () => {
   beforeEach(() => {
     bucket.reset(); clearUsageCache(); vi.unstubAllEnvs();
     vi.stubEnv('TRASH_RETENTION_DAYS', '15');
-    vi.stubEnv('R2_PUBLIC_BASE', 'https://media.test');
   });
 
   it('creates, lists, renames and moves folders and media without losing contents', async () => {
@@ -110,7 +109,7 @@ describe('R2 operations with an isolated fake bucket', () => {
     for (const key of ['007', '0x1A', '1e3', '2024.10', ' spaced.jpg ']) storage.set(key, 1);
     const listing = await listMedia('');
     expect(listing.files.map(file => file.key)).toEqual([' spaced.jpg ', '007', '0x1A', '1e3', '2024.10']);
-    expect(listing.files[1].url).toBe('https://media.test/007');
+    expect(listing.files[1].url).toBe('/api/media?file=007');
     const page = await listMedia('', { limit: 2 });
     expect(page.nextCursor).toBe('007');
     expect((await listMedia('', { cursor: page.nextCursor!, limit: 1 })).files.map(file => file.key)).toEqual(['0x1A']);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { fetchUploadLimits, prepareUploadFiles, uploadFiles, UploadRequestError, type UploadResult } from '@/lib/upload/client';
+import { needsLocationWarning, uploadBytes, fetchUploadLimits, prepareUploadFiles, uploadFiles, UploadRequestError, type UploadResult } from '@/lib/upload/client';
 import {
   getSizeLimitByMime,
   isAllowedMediaMime,
@@ -105,10 +105,20 @@ export function useDropUpload({
           const limit = getSizeLimitByMime(file.type, limits);
           return typeof limit === 'number' && file.size <= limit;
         };
-        // 壓縮只會讓檔案變小，原始大小已在上限內的檔案一定會送出；這些就超過數量上限時，不必先壓縮整批。
-        if (selected.filter(fitsSizeLimit).length > limits.maxFileCount) {
+        // 避免在瀏覽器一次解碼過多圖片。
+        if (selected.length > limits.maxFileCount) {
           pushMessage(`檔案數量超過上限 ${limits.maxFileCount} 個，請分批上傳。`, 'error');
           return;
+        }
+
+        if (await needsLocationWarning(selected)) {
+          const proceed = await confirm({
+            title: '檔案可能含有拍攝位置',
+            message: '部分檔案會保留原始資訊。相簿公開，其他人下載後也可能看到拍攝位置。確定要上傳嗎？',
+            confirmLabel: '仍要上傳',
+            danger: true,
+          });
+          if (!proceed) return;
         }
 
         // 伺服器檢查的是實際收到的檔案，所以先壓縮，再用壓縮後的大小檢查單檔、總量與容量。
@@ -135,7 +145,7 @@ export function useDropUpload({
         }
 
         const knownUsage = usageBytes ?? await fetchCurrentUsage(adminTokenRef.current);
-        const overLimit = knownUsage !== null && knownUsage + totalSize > BUCKET_LIMIT_BYTES;
+        const overLimit = knownUsage !== null && knownUsage + within.reduce((n, file) => n + uploadBytes(file), 0) > BUCKET_LIMIT_BYTES;
         if (overLimit) {
           const ok = await confirm({
             title: '上傳後將超過容量上限',
@@ -161,7 +171,7 @@ export function useDropUpload({
         } catch (error) {
           // 連線中斷或逾時時，伺服器可能已寫入部分檔案，先重抓清單與容量對帳。
           try { await loadMedia(uploadPrefix, { silent: true }); } catch { /* 保留下面的上傳錯誤訊息。 */ }
-          void refreshUsage(true);
+          void refreshUsage();
           pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
           return;
         }
@@ -182,7 +192,7 @@ export function useDropUpload({
           await loadMedia(uploadPrefix, { silent: true });
           upsertLocalItems({ files: response.media, prefix: uploadPrefix });
           // 容量統計可能比清單更新慢；觸發刷新即可，不讓上傳覆蓋層為此持續卡住。
-          void refreshUsage(true);
+          void refreshUsage();
         }
 
         if (!response.ok) {
@@ -220,8 +230,8 @@ export function useDropUpload({
         }
 
         pushMessage(`已上傳 ${uploadedCount} 個檔案${skippedSuffix}`, 'success');
-      } catch {
-        pushMessage('上傳時發生錯誤，請稍後再試。', 'error');
+      } catch (error) {
+        pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
       } finally {
         uploadInFlightRef.current = false;
         setDropUploading(false);

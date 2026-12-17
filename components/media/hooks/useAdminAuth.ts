@@ -13,10 +13,7 @@ type UseAdminAuthProps = {
   openPassword: OpenPasswordFn;
 };
 
-/**
- * useAdminAuth Hook: 管理員權限控制
- * 包含：Token 驗證、Session 儲存、逾時自動登出、以及發送帶有 Auth Header 的請求
- */
+// 密碼僅用於登入。後續要求同時需要 HttpOnly Cookie 和記憶體中的隨機憑證。
 export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   const [adminToken, setAdminToken] = useState("");
   const isAdmin = Boolean(adminToken);
@@ -29,6 +26,13 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   const clearAdminSession = useCallback(
     (notice?: string) => {
       validationVersionRef.current += 1;
+      const current = adminTokenRef.current;
+      if (current) {
+        void fetch('/api/media', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-token': current },
+          body: JSON.stringify({ action: 'logout' }), keepalive: true,
+        }).catch(() => {});
+      }
       setAdminToken("");
       adminTokenRef.current = "";
       if (typeof window !== "undefined") {
@@ -53,7 +57,6 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
       window.clearTimeout(adminTimeoutRef.current);
     }
 
-    // 重新點擊會刷新計時，避免長時間閒置導致管理者操作到一半被踢出
     adminTimeoutRef.current = window.setTimeout(() => {
       clearAdminSession("管理模式已逾時，請重新輸入。");
     }, ADMIN_SESSION_DURATION_MS);
@@ -141,9 +144,10 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
           return false;
         }
 
-        setAdminToken(trimmed);
-        adminTokenRef.current = trimmed;
-        try { sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, trimmed); } catch { /* 保留記憶體內的管理狀態。 */ }
+        const { token: session } = await response.json() as { token?: unknown };
+        if (version !== validationVersionRef.current || typeof session !== 'string' || !session.startsWith('session.')) return false;
+        setAdminToken(session);
+        adminTokenRef.current = session;
         resetAdminTimeout();
         if (!options?.silent) pushMessage("已啟用管理模式", "success");
         return true;
@@ -169,51 +173,31 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         if (!ok) return false;
       }
 
-      resetAdminTimeout();
       return true;
     },
-    [openPassword, validateAndApplyToken, resetAdminTimeout],
+    [openPassword, validateAndApplyToken],
   );
 
-  // 初始化檢查 Session Storage
   useEffect(() => {
-    let saved = '';
-    try { saved = sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) ?? ''; } catch { /* 儲存不可用。 */ }
-    let frame = 0;
-    if (saved) {
-      // 避免在 effect 中同步呼叫 setState 導致的問題
-      // 使用 requestAnimationFrame 將執行推遲到下一幀
-      frame = requestAnimationFrame(() => {
-        void validateAndApplyToken(saved, { silent: true });
-      });
-    }
+    // 移除舊版留下的密碼。
+    try { sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY); } catch { /* 儲存不可用 */ }
     return () => {
-      cancelAnimationFrame(frame);
       validationVersionRef.current += 1;
       if (adminTimeoutRef.current) window.clearTimeout(adminTimeoutRef.current);
     };
-    // 僅在掛載時檢查一次 sessionStorage
-  }, []);
-
-  // 離開頁面時清除 Session (安全性考量)
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      try { sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY); } catch { /* 儲存不可用。 */ }
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, []);
 
   // 包裝過的 Fetch，自動帶入 Admin Token
   const authorizedFetch = useCallback(
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const target = input instanceof Request ? input.url : String(input);
+      if (new URL(target, location.href).origin !== location.origin) throw new Error('管理要求限同一來源');
       const headers = new Headers(init.headers || {});
       const token = adminTokenRef.current;
       if (token) {
         headers.set("x-admin-token", token);
       }
-      const response = await fetch(input, { ...init, headers });
+      const response = await fetch(input, { ...init, headers, redirect: 'error' });
       if (response.status === 401 && token && token === adminTokenRef.current) clearAdminSession();
       return response;
     },

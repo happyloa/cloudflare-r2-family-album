@@ -11,6 +11,9 @@ const mf = createIsolatedWorker();
 try {
   const bucket = await mf.getR2Bucket('ALBUM_BUCKET');
   for (const key of [expired, future, 'ordinary.jpg', `${prefix}unknown.jpg`]) await bucket.put(key, 'x');
+  const thumbnail = '.family-album-thumbs/' + id;
+  await bucket.put(thumbnail, 'small');
+  await bucket.put(expired, 'x', { customMetadata: { albumthumb: id, albumthumbsize: '5' } });
   const worker = await mf.getWorker();
   const result = await worker.scheduled({ cron: '0 * * * *', scheduledTime: now });
   assert.equal(result.outcome, 'ok');

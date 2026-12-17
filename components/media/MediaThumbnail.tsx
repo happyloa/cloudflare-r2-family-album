@@ -115,6 +115,8 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
 
 export function MediaThumbnail({ media }: { media: MediaFile }) {
   const [loadedUrl, setLoadedUrl] = useState('');
+  const [brokenThumb, setBrokenThumb] = useState('');
+  const thumb = media.thumbnailUrl !== brokenThumb ? media.thumbnailUrl : undefined;
   const [failedUrl, setFailedUrl] = useState('');
   const isLoaded = loadedUrl === media.url;
   const handleReady = useCallback(() => setLoadedUrl(media.url), [media.url]);
@@ -131,7 +133,7 @@ export function MediaThumbnail({ media }: { media: MediaFile }) {
         </div>
       ) : media.type === 'image' ? (
         <img
-          src={media.url}
+          src={thumb || media.url}
           alt={getMediaName(media.key)}
           draggable={false}
           loading="lazy"
@@ -139,7 +141,7 @@ export function MediaThumbnail({ media }: { media: MediaFile }) {
           className={`h-full w-full object-cover transition-opacity duration-300 ${isLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           onLoad={handleReady}
-          onError={() => { setFailedUrl(media.url); handleReady(); }}
+          onError={() => { if (thumb) setBrokenThumb(thumb); else { setFailedUrl(media.url); handleReady(); } }}
         />
       ) : (
         <>

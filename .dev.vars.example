@@ -1,5 +1,4 @@
 # Copy to .dev.vars for local development.
-R2_PUBLIC_BASE=https://pub-xxxxxxxxxxxxxxxx.r2.dev
 ADMIN_ACCESS_TOKEN=your_admin_password
 
 # Optional

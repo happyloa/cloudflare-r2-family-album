@@ -1,3 +1,5 @@
+import { streamMedia } from '@/lib/r2/stream';
+import { recordBytes } from '@/lib/album-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { errorResponse, isValidCursor, readJsonObject } from '@/lib/api';
 import { requireAdmin } from '@/lib/ensure-admin';
@@ -10,11 +12,13 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 
 export async function GET(request: NextRequest) {
-  const authError = await requireAdmin(request);
+  const file = request.nextUrl.searchParams.get('file');
+  const authError = await requireAdmin(request, file !== null);
   if (authError) { authError.headers.set('Cache-Control', 'no-store'); return authError; }
   const cursor = request.nextUrl.searchParams.get('cursor') || undefined;
   if (cursor && !isValidCursor(cursor)) return json({ error: '無效的垃圾桶游標' }, 400);
   try {
+    if (file !== null) return await streamMedia(request, file, true);
     return json(await listTrash({ cursor }));
   } catch (error) {
     return errorResponse(error, 'Failed to list trash', '無法載入垃圾桶，請稍後再試', NO_STORE);
@@ -42,6 +46,7 @@ export async function POST(request: Request) {
         else await permanentlyDeleteTrashFile(key);
         completedKeys.push(key);
       } catch (error) {
+        recordBytes();
         // 409、410 這類逐項拒絕是預期中的結果，只記錄非預期的失敗。
         if (!(error instanceof R2ActionError)) console.error('Failed trash operation', { action, error });
         failures.push({ key, error: error instanceof R2ActionError ? error.message : '操作失敗，請重新整理清單後確認結果' });

@@ -88,7 +88,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   const usage = useBucketUsage(isAdmin, authorizedFetch);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashRevision, setTrashRevision] = useState(0);
-  const refreshTrash = () => { setTrashRevision(value => value + 1); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(true); };
+  const refreshTrash = () => { setTrashRevision(value => value + 1); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
   useEffect(() => { if (!isAdmin) setTrashOpen(false); }, [isAdmin]);
 
   const {

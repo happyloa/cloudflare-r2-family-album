@@ -23,6 +23,19 @@ try {
     assert.equal(headers.get('referrer-policy'), 'no-referrer', path);
   }
 
+  const login = await api('/api/media', 'POST', { action: 'validate' });
+  assert.equal(login.status, 200, await login.clone().text());
+  const { token } = await login.json();
+  const setCookie = login.headers.get('set-cookie');
+  for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Max-Age=900']) assert.ok(setCookie.includes(flag));
+  const cookie = setCookie.split(';')[0];
+  const session = (path, options = {}) => mf.dispatchFetch('https://album.test' + path, {
+    ...options, headers: { cookie, 'x-admin-token': token, ...options.headers },
+  });
+  assert.equal((await api('/api/upload', 'GET', null, token)).status, 401);
+  assert.equal((await session('/api/upload')).status, 200);
+  assert.equal((await session('/api/upload', { headers: { origin: 'https://other.test' } })).status, 403);
+
   await bucket.put('a.jpg', 'A-original', { httpMetadata: { contentType: 'image/jpeg' } });
   await bucket.put('c.jpg', 'C-unique');
 
@@ -43,7 +56,11 @@ try {
 
   // Exercise real routing, authentication and the R2 binding, beyond browser route mocks.
   assert.equal((await api('/api/media', 'POST', { action: 'create-folder', name: 'trip' })).status, 200);
+  const usage = async () => (await (await session('/api/media/usage')).json()).totalBytes;
+  const baseline = await usage();
+  assert.equal(baseline, 18);
   const form = new FormData();
+  form.append('thumb-0', new File([new Uint8Array([255, 216, 255, 1])], 'tiny.jpg', { type: 'image/jpeg' }));
   form.append('files', new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'photo.png', { type: 'image/png' }));
   form.append('path', 'trip');
   const uploadRequest = new Request('https://album.test/api/upload', {
@@ -56,13 +73,49 @@ try {
   const uploadResult = await upload.json();
   assert.equal(upload.status, 201, JSON.stringify(uploadResult));
   const uploaded = uploadResult.media[0].key;
+  assert.equal(await usage(), baseline + 12);
+  const listing = await (await api('/api/media?prefix=trip', 'GET')).json();
+  const { thumbnailUrl, url } = listing.files[0];
+  assert.ok(thumbnailUrl);
+  const publicGet = path => mf.dispatchFetch('https://album.test' + path);
+  const thumb = await publicGet(thumbnailUrl);
+  assert.equal(thumb.status, 200);
+  assert.equal((await thumb.arrayBuffer()).byteLength, 4);
+  const partial = await session(url, { headers: { range: 'bytes=1-3' } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 1-3/8');
+  assert.equal((await partial.arrayBuffer()).byteLength, 3);
+  assert.equal((await session(url, { headers: { range: 'bytes=8-' } })).status, 416);
   assert.equal((await bucket.head(uploaded)).httpMetadata.contentType, 'image/png');
   assert.equal((await api('/api/media', 'DELETE', { action: 'batch-delete', items: [{ key: uploaded, isFolder: false }] })).status, 200);
   assert.equal(await bucket.head(uploaded), null);
   const trash = await (await api('/api/trash', 'GET')).json();
   assert.equal(trash.files.length, 1);
+  assert.equal((await publicGet(url)).status, 404);
+  assert.equal((await publicGet(thumbnailUrl)).status, 404);
+  const trashed = trash.files[0];
+  assert.equal((await publicGet(trashed.url)).status, 401);
+  assert.equal((await publicGet('/api/media?file=' + encodeURIComponent(trashed.key))).status, 404);
+  const preview = await mf.dispatchFetch('https://album.test' + trashed.url, {
+    headers: { cookie, 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get('cache-control'), /no-store/);
+  assert.equal((await session(trashed.thumbnailUrl)).status, 200);
+  assert.equal(await usage(), baseline + 12);
   assert.equal((await api('/api/trash', 'POST', { action: 'restore', keys: [trash.files[0].key] })).status, 200);
   assert.ok(await bucket.head(uploaded));
+  assert.equal((await publicGet(thumbnailUrl)).status, 200);
+  await api('/api/media', 'DELETE', { action: 'batch-delete', items: [{ key: uploaded, isFolder: false }] });
+  const toDelete = (await (await session('/api/trash')).json()).files[0].key;
+  await api('/api/trash', 'POST', { action: 'delete', keys: [toDelete] });
+  assert.equal(await usage(), baseline);
+  assert.equal((await bucket.list({ prefix: '.family-album-thumbs/' })).objects.length, 0);
+  const logout = await session('/api/media', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }),
+  });
+  assert.equal(logout.status, 200);
+  assert.equal((await session('/api/upload')).status, 401);
 
   // A slow upload holds the write queue. The password check writes nothing and must not wait behind it.
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

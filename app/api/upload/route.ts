@@ -1,3 +1,4 @@
+import { MAX_THUMB_BYTES } from '@/lib/upload/constants';
 import { NextResponse } from "next/server";
 
 import { errorResponse } from "@/lib/api";
@@ -118,12 +119,22 @@ export async function POST(request: Request) {
     );
     const invalidFiles: { name: string; reason: string }[] = [];
     const validFiles: ValidatedUploadFile[] = [];
-    for (const { file, result } of validations) {
+    for (const [index, { file, result }] of validations.entries()) {
       if (!result.ok) {
         invalidFiles.push({ name: file.name, reason: result.reason });
         continue;
       }
-      validFiles.push({ file, contentType: result.contentType });
+      const thumbnail = formData.get('thumb-' + index);
+      if (thumbnail !== null) {
+        if (!(thumbnail instanceof File) || !result.contentType.startsWith('image/') ||
+            thumbnail.size > MAX_THUMB_BYTES || thumbnail.size >= file.size ||
+            !['image/webp', 'image/jpeg'].includes(thumbnail.type) || !(await validateMediaFile(thumbnail, limits)).ok) {
+          return json({ error: '縮圖格式或大小不符', limits }, 400);
+        }
+        validFiles.push({ file, contentType: result.contentType, thumbnail });
+      } else {
+        validFiles.push({ file, contentType: result.contentType });
+      }
     }
 
     if (invalidFiles.length) {

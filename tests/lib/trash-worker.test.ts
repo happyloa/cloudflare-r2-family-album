@@ -39,7 +39,7 @@ it('awaits coordinated cleanup and reports failures to the scheduler', async () 
 });
 
 it('serializes mutations and scheduled cleanup, releases failures and lets reads proceed', async () => {
-  const object = new AlbumMutations({} as DurableObjectState, env);
+  const object = new AlbumMutations({ storage: { get: async () => undefined, list: async () => new Map() } } as unknown as DurableObjectState, env);
   let release!: () => void;
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const events: string[] = [];
@@ -54,7 +54,7 @@ it('serializes mutations and scheduled cleanup, releases failures and lets reads
   const second = object.fetch(new Request('https://album.test/api/trash', { method: 'DELETE' }));
   const cleanup = object.cleanup();
   await object.fetch(new Request('https://album.test/api/trash'));
-  expect(events).toEqual(['GET', 'PATCH']);
+  await vi.waitFor(() => expect(events).toEqual(['GET', 'PATCH']));
   release();
   await failed; await second; await cleanup;
   expect(events).toEqual(['GET', 'PATCH', 'DELETE', 'cleanup']);

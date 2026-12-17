@@ -36,8 +36,8 @@ async function fixture(page: Page, paginated = false) {
     // The real authentication and upload-policy endpoints run against a test-only password.
     if (url.pathname === '/api/upload' && method === 'GET') return route.continue();
     const body = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : {};
-    if (body.action === 'validate') return route.continue();
-    if (request.headers()['x-admin-token'] !== password) return json({ error: '未授權' }, 401);
+    if (body.action === 'validate' || body.action === 'logout') return route.continue();
+    if (!request.headers()['x-admin-token']?.startsWith('session.')) return json({ error: '未授權' }, 401);
     if (url.pathname === '/api/media/usage') return json({ totalBytes: [...files.values()].reduce((sum, item) => sum + item.size, 0) });
     if (url.pathname === '/api/trash') {
       if (method === 'GET') {
@@ -499,4 +499,60 @@ test('trash paginates and permanent deletion requires confirmation', async ({ pa
   expect(state.mutations.filter(action => action === 'trash-delete')).toHaveLength(2);
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await page.screenshot({ path: `.cache/${testInfo.project.name}-trash-narrow.png` });
+});
+
+test('real upload creates a smaller preview, hides discarded media and revokes the session', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  const cookie = (await page.context().cookies()).find(item => item.name === '__Host-album');
+  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict' });
+  expect(await page.evaluate(() => sessionStorage.getItem('adminToken'))).toBeNull();
+
+  const id = 'real-' + crypto.randomUUID();
+  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/upload'));
+  const result = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/api/upload'));
+  await page.locator('input[type=file]').evaluate((input: HTMLInputElement, name) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 768;
+    const ctx = canvas.getContext('2d')!;
+    const image = ctx.createImageData(canvas.width, canvas.height);
+    for (let i = 0; i < image.data.length; i += 4) {
+      image.data[i] = image.data[i+1] = image.data[i+2] = Math.random() * 256;
+      image.data[i+3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    return new Promise<void>(resolve => canvas.toBlob(blob => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob!], name + '.jpg', { type: 'image/jpeg' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      resolve();
+    }, 'image/jpeg', 0.95));
+  }, id);
+  const token = (await sent).headers()['x-admin-token'];
+  expect(token).toMatch(/^session\./);
+  const headers = { 'x-admin-token': token };
+  const { media: [file] } = await (await result).json();
+  expect(file.thumbnailUrl).toBeTruthy();
+  const thumbnail = await page.request.get(file.thumbnailUrl);
+  expect(thumbnail.status()).toBe(200);
+  expect((await thumbnail.body()).length).toBeLessThan(file.size);
+  await page.request.delete('/api/media', { headers, data: { action: 'batch-delete', items: [{ key: file.key, isFolder: false }] } });
+  expect((await page.request.get(file.url)).status()).toBe(404);
+  expect((await page.request.get(file.thumbnailUrl)).status()).toBe(404);
+  const trash = await (await page.request.get('/api/trash', { headers })).json();
+  const entry = trash.files.find((item: {originalKey: string}) => item.originalKey === file.key);
+  expect(await page.evaluate(async url => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image.naturalWidth;
+  }, String(entry.url))).toBe(1024);
+  const removed = await page.request.post('/api/trash', { headers, data: { action: 'delete', keys: [entry.key] } });
+  expect((await removed.json()).completedKeys).toContain(entry.key);
+  const logout = page.waitForResponse(res => res.request().postData()?.includes('"logout"') === true);
+  await page.getByRole('button', { name: '退出管理' }).click();
+  expect((await logout).ok()).toBeTruthy();
+  expect((await page.request.get('/api/upload', { headers })).status()).toBe(401);
 });

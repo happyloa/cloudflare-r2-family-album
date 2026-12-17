@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { prepareUploadFiles, uploadFiles } from '@/lib/upload/client';
+import { needsLocationWarning, prepareUploadFiles, uploadFiles } from '@/lib/upload/client';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,12 +32,12 @@ it('invalidates management mode when the upload endpoint rejects the current pas
 });
 
 it('releases decoded JPEG memory when compression cannot obtain a canvas context', async () => {
-  const sentFile = captureUpload(); const close = vi.fn();
+  const close = vi.fn();
   vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1920, height: 1080, close }));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   const file = new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
-  await uploadFiles({ files: await prepareUploadFiles([file]), path: '' });
-  expect(close).toHaveBeenCalledOnce(); expect(sentFile().name).toBe('photo.jpg');
+  await expect(prepareUploadFiles([file])).rejects.toThrow('無法移除');
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('falls back to JPEG when the browser cannot encode WebP and returns PNG instead', async () => {
@@ -61,4 +61,12 @@ it('reports the files the server rejected during validation', async () => {
   });
   const response = await uploadFiles({ files: [new File(['x'], 'a.png', { type: 'image/png' })], path: '' });
   expect(response.details).toEqual([{ name: 'a.png', error: '檔案內容與格式不符' }]);
+});
+
+it('warns before sharing location-bearing originals without flagging regenerated JPEGs', async () => {
+  const media = (type: string, contents = '') => new File([contents], 'photo', { type });
+  expect(await needsLocationWarning([media('image/png', 'eXIf')])).toBe(true);
+  expect(await needsLocationWarning([media('image/heic')])).toBe(true);
+  expect(await needsLocationWarning([media('video/mp4')])).toBe(true);
+  expect(await needsLocationWarning([media('image/jpeg', 'Exif'), media('image/png')])).toBe(false);
 });

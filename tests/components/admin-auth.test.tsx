@@ -7,13 +7,14 @@ describe('admin authentication', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
   it('uses the current token even when an action retained the fetch function before login', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{}'));
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ token: 'session.test' }));
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() => useAdminAuth({ pushMessage: vi.fn(), openPassword: vi.fn() }));
     const retainedFetch = result.current.authorizedFetch;
     await act(async () => { await result.current.validateAndApplyToken('correct'); });
     await retainedFetch('/api/media', { method: 'DELETE' });
-    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-admin-token')).toBe('correct');
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-admin-token')).toBe('session.test');
+    expect(sessionStorage.getItem('adminToken')).toBeNull();
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401 }));
     await act(async () => { await retainedFetch('/api/media'); });
     expect(result.current.isAdmin).toBe(false);

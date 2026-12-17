@@ -1,12 +1,15 @@
 import { env as workerEnv } from "cloudflare:workers";
 
-import { getBaseName, normalizePath, trimTrailingSlashes } from "../path";
+import { beforeWrite } from '../album-context';
+import { THUMB_PREFIX } from '../trash-policy';
+import { getBaseName, normalizePath } from "../path";
 
 // ── 型別 ──
 
 export type MediaFile = {
   key: string;
   url: string;
+  thumbnailUrl?: string;
   type: "image" | "video";
   size?: number;
   lastModified?: string;
@@ -37,16 +40,10 @@ export class R2ActionError extends Error {
 // ── 設定 ──
 
 /** wrangler.jsonc 的 r2_buckets 綁定。本機開發與測試使用模擬 bucket，不會連到正式資料。 */
-function getBucket(): R2Bucket {
+export function getBucket(): R2Bucket {
   const bucket = (workerEnv as Partial<CloudflareEnv>).ALBUM_BUCKET;
   if (!bucket) throw new Error("缺少 R2 綁定 ALBUM_BUCKET，請確認 wrangler.jsonc 的 r2_buckets 設定");
   return bucket;
-}
-
-function getPublicBase() {
-  const value = typeof process !== "undefined" ? process.env.R2_PUBLIC_BASE : undefined;
-  if (!value) throw new Error("缺少環境變數 R2_PUBLIC_BASE（公開存取的基底 URL），請參考 .dev.vars.example");
-  return value;
 }
 
 // ── 路徑 / Key 建構 ──
@@ -57,18 +54,13 @@ export function buildFolderKey(path: string) {
   return normalized ? `${normalized}/` : "";
 }
 
-function encodeR2PathSegment(segment: string) {
-  if (segment === ".") return "%2E";
-  if (segment === "..") return "%2E%2E";
-  return encodeURIComponent(segment);
+export function encodeKeyForUrl(key: string, trash = false) {
+  return (trash ? '/api/trash?file=' : '/api/media?file=') + encodeURIComponent(key);
 }
 
-// 將 Key 編碼為公開 URL
-export function encodeKeyForUrl(key: string, base = getPublicBase()) {
-  const url = new URL(base);
-  const basePath = trimTrailingSlashes(url.pathname);
-  const encodedKey = key.split("/").map(encodeR2PathSegment).join("/");
-  return `${url.origin}${basePath}/${encodedKey}${url.search}`;
+export function thumbnailKey(metadata?: Record<string, string>) {
+  const id = metadata?.albumthumb;
+  return id && /^[0-9a-f-]{36}$/.test(id) ? THUMB_PREFIX + id : undefined;
 }
 
 const VIDEO_FILE_EXTENSIONS = new Set([
@@ -96,6 +88,7 @@ type ListPage = {
     key: string;
     size: number;
     lastModified: string;
+    customMetadata?: Record<string, string>;
   }[];
   nextCursor?: string;
 };
@@ -120,10 +113,11 @@ export async function listPageForClient(prefix: string, options: Parameters<type
  */
 export async function listPage(
   prefix: string,
-  options: { cursor?: string; delimiter?: string; limit?: number; includePrefixObject?: boolean } = {},
+  options: { cursor?: string; delimiter?: string; limit?: number; includePrefixObject?: boolean; metadata?: boolean } = {},
 ): Promise<ListPage> {
   const result = await getBucket().list({
     prefix,
+    ...(options.metadata ? { include: ["customMetadata" as const] } : {}),
     cursor: options.cursor,
     delimiter: options.delimiter,
     limit: options.limit,
@@ -138,6 +132,7 @@ export async function listPage(
     .map((object) => ({
       key: object.key,
       size: object.size,
+      customMetadata: object.customMetadata,
       lastModified: object.uploaded.toISOString(),
     }));
 
@@ -192,12 +187,14 @@ export async function objectExists(key: string) {
   return (await getBucket().head(key)) !== null;
 }
 
-export async function putObject(key: string, body: Blob | Uint8Array, contentType?: string) {
-  await getBucket().put(key, body, contentType ? { httpMetadata: { contentType } } : undefined);
+export async function putObject(key: string, body: Blob | Uint8Array, contentType?: string, customMetadata?: Record<string, string>) {
+  await beforeWrite();
+  await getBucket().put(key, body, contentType ? { httpMetadata: { contentType }, customMetadata } : undefined);
 }
 
 // 批次刪除物件（binding 每次最多 1000 個 key）
 export async function deleteObjects(keys: string[]) {
+  await beforeWrite();
   for (let offset = 0; offset < keys.length; offset += 1000) {
     await getBucket().delete(keys.slice(offset, offset + 1000));
   }
@@ -213,6 +210,7 @@ export async function copyObjectWithinBucket(sourceKey: string, targetKey: strin
   // 改名、移動、解散、移入與還原垃圾桶都共用這裡，訊息不限定垃圾桶情境。
   if (!source) throw new R2ActionError("項目已不存在，請重新整理後再試", 404);
 
+  await beforeWrite();
   const copied = await bucket.put(targetKey, source.body, {
     httpMetadata: source.httpMetadata,
     customMetadata: source.customMetadata,
@@ -225,4 +223,5 @@ export async function copyObjectWithinBucket(sourceKey: string, targetKey: strin
     await bucket.delete(targetKey);
     throw new Error("R2 did not confirm the object copy");
   }
+  return copied;
 }

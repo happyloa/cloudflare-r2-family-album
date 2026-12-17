@@ -1,3 +1,4 @@
+export const MAX_THUMB_BYTES = 40 * 1024;
 const MAX_FILE_COUNT = 20;
 
 // multipart 會由 Worker 解析為 FormData。把單批次上限保留在記憶體上限的明顯安全距離內；

@@ -1,3 +1,5 @@
+import { streamMedia } from '@/lib/r2/stream';
+import { startSession, endSession } from '@/lib/admin-session';
 import { NextRequest, NextResponse } from "next/server";
 
 import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH } from "@/lib/constants";
@@ -101,6 +103,8 @@ function validateMoveTarget(
  */
 export async function GET(request: NextRequest) {
   try {
+    const file = request.nextUrl.searchParams.get("file");
+    if (file !== null) return await streamMedia(request, file);
     const prefix = request.nextUrl.searchParams.get("prefix") || "";
     const limitParam = request.nextUrl.searchParams.get("limit");
     const cursor = request.nextUrl.searchParams.get("cursor") || undefined;
@@ -143,9 +147,11 @@ export async function POST(request: NextRequest) {
     if (!body) return invalidRequestBody();
 
     if (body?.action === "validate") {
-      return NextResponse.json({ ok: true });
+      if (request.headers.get('x-admin-token') !== process.env.ADMIN_ACCESS_TOKEN) return badRequest("請重新登入");
+      return startSession(request);
     }
 
+    if (body?.action === "logout") return endSession(request);
     if (body?.action !== "create-folder") return badRequest("未知的請求");
 
     const prefix = parseOptionalString(body.prefix);

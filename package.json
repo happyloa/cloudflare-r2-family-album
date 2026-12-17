@@ -8,7 +8,8 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
-    "workerd@1.20261201.1": true
+    "workerd@1.20261201.1": true,
+    "workerd@1.20261210.1": true
   },
   "scripts": {
     "dev": "vite dev --port 3000",
@@ -28,30 +29,30 @@
     "verify": "npm run check:vinext && npm run typecheck && npm run test:run && npm run build && npm run test:trash:worker && npm run test:mutations:worker"
   },
   "dependencies": {
-    "@fontsource-variable/noto-sans-tc": "^5.3.1",
-    "@vinext/cloudflare": "^1.5.0",
+    "@fontsource-variable/noto-sans-tc": "^5.3.2",
+    "@vinext/cloudflare": "^1.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-server-dom-webpack": "^19.3.1",
-    "vinext": "^1.4.7"
+    "vinext": "^1.4.9"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.72.1",
-    "@playwright/test": "^1.65.2",
+    "@cloudflare/vite-plugin": "^1.72.2",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitejs/plugin-rsc": "^0.5.41",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.175.0"
   },
   "overrides": {
     "satori": {

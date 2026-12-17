@@ -7,6 +7,7 @@ import {
 
 export type ValidatedUploadFile = {
   file: File;
+  thumbnail?: File;
   contentType: AllowedMediaMime;
 };
 

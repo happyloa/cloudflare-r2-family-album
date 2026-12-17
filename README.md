@@ -22,7 +22,6 @@ npm run dev
 
 | 變數 | 用途／預設值 |
 | --- | --- |
-| `R2_PUBLIC_BASE` | 必填，R2 公開網域或自訂媒體網域 |
 | `ADMIN_ACCESS_TOKEN` | 必填，管理密碼，只能用半形字元（不能含中文） |
 | `ADMIN_RATE_LIMIT_MAX_FAILURES` | 單一 IP 在 5 分鐘內的驗證失敗上限，預設 5 次 |
 | `MAX_IMAGE_SIZE_MB` | 圖片單檔上限，預設 10、最高 32 |
@@ -63,16 +62,28 @@ GitHub Verify 只做驗證。推送 `main` 後由 Cloudflare Workers Builds 部�
 - Deploy command：`npm run deploy`
 - Node：24.21.0
 
+## 媒體存取與舊站切換
+
+一般相簿仍公開。瀏覽器透過同一個 Worker 的 `/api/media?file=…` 讀取檔案，影片可分段讀取。檔案回應使用 `private, no-store`。不再讀取 `R2_PUBLIC_BASE`。每次讀取都會用到 Worker 請求與 R2 操作，縮圖會先查原檔是否仍存在。
+
+1. 上線前先確認 bucket 內沒有同名的自訂資料夾 `.family-album-thumbs/`，並檢查相簿網域的快取規則，讓 `/api/*` 略過快取。
+2. 切換 Worker 時，關閉這個 bucket 的公開 `r2.dev` 網址，解除舊的公開媒體網域及其他未驗證的直連入口。這會讓先前分享的 R2 直連失效。保留相簿 Worker 的網域和 R2 binding。
+3. [清除舊媒體網域的快取](https://developers.cloudflare.com/cache/how-to/purge-cache/)，範圍只限相簿。用未登入的瀏覽器確認舊直連已失效，公開相簿仍可瀏覽，垃圾桶預覽須登入。已下載的檔案無法收回。
+
+登入時才傳送管理密碼。瀏覽器以 `HttpOnly`、`Secure`、`SameSite=Strict` Cookie 搭配頁面記憶體中的隨機 `x-admin-token` 操作。管理模式固定 15 分鐘到期，重新整理頁面要再登入。登出會撤銷該次登入。同來源的垃圾桶圖片和影片可用有效 Cookie 預覽。直接呼叫 API 仍支援以 `x-admin-token` 傳管理密碼。
+
 ## 垃圾桶
 
 從管理模式右下角開啟，可預覽、還原或永久刪除媒體。原位置已有同名項目時無法還原。到期項目由每小時排程刪除。
 
-垃圾桶路徑為 `.family-album-trash/`，一般相簿 API 無法存取。保留中的媒體仍計入容量與 R2 用量。
+垃圾桶路徑為 `.family-album-trash/`，一般相簿 API 無法存取。保留中的媒體和縮圖都計入 R2 用量。永久刪除或到期清理時會一併刪除縮圖。
 
 ## 使用限制
 
 - 每批最多 20 個檔案、共 32 MiB（以壓縮後大小計）。支援 JPEG、PNG、WebP、GIF、AVIF、HEIC／HEIF、MP4、WebM、QuickTime。
-- JPEG 縮到長邊 1920px 並轉成 WebP（Safari 為 JPEG），不保留 EXIF；壓縮後沒變小或壓縮失敗時上傳原檔。原檔的拍攝位置等中繼資料會一起公開。
+- 網頁上傳 JPEG 時將長邊限制在 1920px，重新編碼為 WebP 或 JPEG，不保留原始 EXIF。轉檔失敗就取消這批上傳。其他格式保留原檔，影片、HEIC、HEIF、AVIF 和前 256 KiB 偵測到拍攝資訊標記的檔案會先跳出提醒。提醒無法涵蓋所有定位資料，直接呼叫 API 或已上傳的檔案也不會自動移除定位。
+- 新上傳的圖片達 32 KiB 時，瀏覽器會嘗試產生長邊最大 480px、最多 40 KiB 的縮圖，存放在 `.family-album-thumbs/`。既有照片、無法產生縮圖或縮圖載入失敗時，清單使用原圖。
+- Durable Object 保存容量統計。第一次查詢、上次核對超過 24 小時後再查詢、寫入結果不確定或手動指定 `/api/media/usage?force=true` 時會重新掃描。平時依新增及永久刪除的位元組數增減，從其他工具修改 R2 後可能暫時看不到變動。
 - 資料夾最多兩層，名稱最多 30 字。一次最多移動或刪除 200 項，每 10 項一個請求。
 - 同一個請求裡改名、移動或刪除的資料夾，合計超過 450 個物件（含子資料夾的檔案與資料夾標記）會被拒絕，要先分批搬走內容。
 - 刪除資料夾會把內容上移一層，資料夾本身無法還原。

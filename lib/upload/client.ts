@@ -1,7 +1,7 @@
 'use client';
 
 import type { MediaFile } from '@/lib/r2';
-import type { UploadLimits } from '@/lib/upload/constants';
+import { MAX_THUMB_BYTES, type UploadLimits } from '@/lib/upload/constants';
 import { trimSlashes } from '@/lib/path';
 
 /**
@@ -25,13 +25,13 @@ async function compressImage(file: File): Promise<File> {
     const canvas = document.createElement('canvas');
     usedCanvas = canvas;
     const context = canvas.getContext('2d');
-    if (!context) return file;
+    if (!context) throw new Error();
 
     const maxWidth = 1920;
     const maxHeight = 1920;
     const ratio = Math.min(1, maxWidth / image.width, maxHeight / image.height);
-    const targetWidth = Math.round(image.width * ratio);
-    const targetHeight = Math.round(image.height * ratio);
+    const targetWidth = Math.max(1, Math.round(image.width * ratio));
+    const targetHeight = Math.max(1, Math.round(image.height * ratio));
 
     canvas.width = targetWidth;
     canvas.height = targetHeight;
@@ -44,12 +44,12 @@ async function compressImage(file: File): Promise<File> {
     if (blob && blob.type !== 'image/webp') canEncodeWebp = false;
     if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.85);
 
-    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') || blob.size >= file.size) return file;
+    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg')) throw new Error();
 
     const compressedName = blob.type === 'image/webp' ? file.name.replace(/\.[^.]+$/, '.webp') : file.name;
     return new File([blob], compressedName, { type: blob.type });
   } catch {
-    return file;
+    throw new UploadRequestError('無法移除 JPEG 拍攝資訊，已取消這批上傳。請先轉檔再試。');
   } finally {
     image?.close();
     // Safari 對 canvas 總記憶體有上限，用完把尺寸歸零才會立刻釋放。
@@ -60,14 +60,65 @@ async function compressImage(file: File): Promise<File> {
 // 根據媒體型態決定處理方式：圖片壓縮，影片維持原始品質
 async function compressMedia(file: File): Promise<File> {
   // 只壓縮 JPEG，保留 GIF、WebP、APNG、AVIF 等格式可能包含的動畫。
-  if (file.type === 'image/jpeg') return compressImage(file);
+  if (file.type.toLowerCase() === 'image/jpeg') return compressImage(file);
   return file;
+}
+
+// 不重新編碼動畫、影片或 HEIF。對可能保留拍攝資訊的檔案，在上傳前提醒。
+export async function needsLocationWarning(files: File[]) {
+  for (const file of files) {
+    if (/^image\/jpeg$/i.test(file.type)) continue;
+    if (/^(video\/|image\/(?:heic|heif|avif))/i.test(file.type)) return true;
+    const header = new TextDecoder().decode(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (/Exif|GPSLatitude|GPSLongitude|com.apple.quicktime.location/i.test(header)) return true;
+  }
+  return false;
+}
+
+const thumbnails = new WeakMap<File, Blob>();
+
+async function makeThumbnail(file: File) {
+  if (!file.type.startsWith('image/') || file.size < 32 * 1024) return;
+  let image: ImageBitmap | undefined;
+  const canvas = document.createElement('canvas');
+  try {
+    image = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const encode = (type: string, quality: number) =>
+      new Promise<Blob | null>(done => canvas.toBlob(done, type, quality));
+    for (const [edge, quality] of [[480, 0.72], [320, 0.62], [200, 0.52]]) {
+      const ratio = Math.min(1, edge / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * ratio));
+      canvas.height = Math.max(1, Math.round(image.height * ratio));
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      let blob = canEncodeWebp ? await encode('image/webp', quality) : null;
+      if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', quality);
+      if (blob && ['image/webp', 'image/jpeg'].includes(blob.type) && blob.size < file.size && blob.size <= MAX_THUMB_BYTES) {
+        thumbnails.set(file, blob);
+        break;
+      }
+    }
+  } catch {
+    // 無法解碼的圖片仍可用原檔預覽。
+  } finally {
+    image?.close();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+export function uploadBytes(file: File) {
+  return file.size + (thumbnails.get(file)?.size ?? 0);
 }
 
 /** 上傳前先在瀏覽器壓縮；伺服器檢查的是實際收到的大小，呼叫端要用回傳的檔案做大小檢查。 */
 export async function prepareUploadFiles(files: File[]): Promise<File[]> {
   const prepared: File[] = [];
-  for (const file of files) prepared.push(await compressMedia(file));
+  for (const file of files) {
+    const media = await compressMedia(file);
+    await makeThumbnail(media);
+    prepared.push(media);
+  }
   return prepared;
 }
 
@@ -201,7 +252,11 @@ export async function uploadFiles({
   const safePath = trimSlashes(path.trim());
 
   const formData = new FormData();
-  files.forEach((mediaFile) => formData.append('files', mediaFile));
+  files.forEach((mediaFile, index) => {
+    formData.append('files', mediaFile);
+    const thumbnail = thumbnails.get(mediaFile);
+    if (thumbnail) formData.append('thumb-' + index, thumbnail, 'thumbnail');
+  });
   formData.append('path', safePath);
 
   return new Promise<UploadResult>((resolve, reject) => {
