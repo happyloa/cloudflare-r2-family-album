@@ -41,7 +41,7 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
   handlersRef.current = handlers;
   const viewRef = useRef<View>(IDLE);
   const zoomRef = useRef<(scale: number, at?: Point, animate?: boolean) => void>(() => {});
-  const panRef = useRef<(dx: number, dy: number) => boolean>(() => false);
+  const panRef = useRef<(dx: number, dy: number) => void>(() => {});
   // 拖曳結束後瀏覽器仍會送出 click，不能當成點背景關閉。
   const draggedRef = useRef(false);
 
@@ -73,7 +73,6 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
     const clamp = (view: View): View => {
       const element = image();
       if (!element) return IDLE;
-      const scale = Math.min(MAX_SCALE, Math.max(1, view.scale));
       const box = stage.getBoundingClientRect();
       const center = slideCenter() ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       // 圖片的中心因為頂部按鈕列而不在畫面正中央，兩側能移動的距離要分開算，四個邊才都看得到。
@@ -82,24 +81,18 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
         return Math.min(Math.max(0, size / 2 - middleOffset), Math.max(Math.min(0, room - middleOffset - size / 2), value));
       };
       return {
-        scale,
-        x: limit(view.x, element.offsetWidth * scale, center.x - box.left, box.width),
-        y: limit(view.y, element.offsetHeight * scale, center.y - box.top, box.height)
+        scale: view.scale,
+        x: limit(view.x, element.offsetWidth * view.scale, center.x - box.left, box.width),
+        y: limit(view.y, element.offsetHeight * view.scale, center.y - box.top, box.height)
       };
     };
     const write = (view: View, animate = false) => {
       const element = image();
-      if (!element) {
-        // 還在載入時放大、之後載入失敗：圖片已經不在，狀態仍要歸零，否則 Esc 只會一直「縮小」。
-        if (viewRef.current.scale > 1.01) {
-          viewRef.current = IDLE;
-          handlersRef.current.onZoomChange(false);
-        }
-        return;
-      }
-      const wasZoomed = viewRef.current.scale > 1.01;
+      // 還在載入時放大、之後載入失敗：圖片已經不在，狀態仍要歸零，否則 Esc 只會一直「縮小」。
+      viewRef.current = element ? view : IDLE;
+      handlersRef.current.onZoomChange(viewRef.current.scale > 1.01);
+      if (!element) return;
       touched = element;
-      viewRef.current = view;
       const transform = view.scale === 1 && !view.x && !view.y ? '' : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
       if (animate && !prefersReducedMotion()) {
         const from = getComputedStyle(element).transform;
@@ -109,8 +102,6 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
         element.getAnimations?.().forEach((animation) => animation.cancel());
         element.style.transform = transform;
       }
-      const isZoomed = view.scale > 1.01;
-      if (isZoomed !== wasZoomed) handlersRef.current.onZoomChange(isZoomed);
     };
     /** 以畫面上的一點為中心縮放，那一點底下的內容不移動。 */
     const zoomAround = (scale: number, at: Point, base = viewRef.current) => {
@@ -126,9 +117,7 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
       write(clamp(zoomAround(scale, at ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 })), animate);
     };
     panRef.current = (dx, dy) => {
-      if (viewRef.current.scale <= 1.01) return false;
-      write(clamp({ ...viewRef.current, x: viewRef.current.x + dx, y: viewRef.current.y + dy }), true);
-      return true;
+      if (viewRef.current.scale > 1.01) write(clamp({ ...viewRef.current, x: viewRef.current.x + dx, y: viewRef.current.y + dy }), true);
     };
 
     const setTrack = (x: number) => { if (trackRef.current) trackRef.current.style.transform = x ? `translateX(${x}px)` : ''; };
@@ -137,27 +126,21 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
       if (element) element.style.transform = x || y ? `translate(${x}px, ${y}px) scale(${1 - Math.min(0.25, Math.abs(y) / 1400)})` : '';
       if (backdropRef.current) backdropRef.current.style.opacity = y ? String(Math.max(0.25, 1 - Math.abs(y) / 420)) : '';
     };
+    const slideBack = (element: HTMLElement | null, reset: () => void) => {
+      if (!element) return;
+      const from = element.style.transform || 'none';
+      reset();
+      if (!prefersReducedMotion()) element.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE_OUT });
+    };
     const settle = () => {
-      const track = trackRef.current;
-      const element = media();
-      const animated = !prefersReducedMotion();
-      if (mode === 'swipe' && track) {
-        const from = track.style.transform || 'none';
-        setTrack(0);
-        if (animated) track.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE_OUT });
-      }
-      if (mode === 'dismiss' && element) {
-        const from = element.style.transform || 'none';
-        setDismiss(0, 0);
-        if (animated) element.animate([{ transform: from }, { transform: 'none' }], { duration: 260, easing: EASE_OUT });
-      }
+      if (mode === 'swipe') slideBack(trackRef.current, () => setTrack(0));
+      if (mode === 'dismiss') slideBack(media(), () => setDismiss(0, 0));
       if (mode === 'pinch' || mode === 'pan') write(clamp(viewRef.current.scale < 1.08 ? IDLE : viewRef.current), mode === 'pinch');
       mode = 'idle';
     };
 
     const beginPinch = () => {
       const [a, b] = [...pointers.values()];
-      if (!a || !b) return;
       if (mode === 'swipe') setTrack(0);
       if (mode === 'dismiss') setDismiss(0, 0);
       // 影片與載入失敗的項目不能縮放，兩指的動作直接忽略，不要當成滑動。
@@ -229,16 +212,11 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
 
     const onPointerUp = (event: PointerEvent) => {
       if (!pointers.delete(event.pointerId)) return;
-      if (mode === 'pinch') {
-        if (pointers.size) {
-          // 放開一指後，剩下那指接著平移，不會突然跳位。
-          const [rest] = [...pointers.values()];
-          write(clamp(viewRef.current));
-          if (viewRef.current.scale > 1.01 && rest) { mode = 'pan'; start = rest; startView = viewRef.current; } else settle();
-          return;
-        }
-        settle();
-        return;
+      if (mode === 'pinch' && pointers.size) {
+        // 放開一指後，剩下那指接著平移，不會突然跳位。
+        const [rest] = [...pointers.values()];
+        write(clamp(viewRef.current));
+        if (viewRef.current.scale > 1.01) { mode = 'pan'; start = rest; startView = viewRef.current; } else settle();
       }
       if (pointers.size) return;
 
@@ -298,26 +276,21 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
     const onResize = () => { if (viewRef.current.scale > 1.01) write(clamp(viewRef.current)); };
     const preventNativeGesture = (event: Event) => event.preventDefault();
 
-    stage.addEventListener('pointerdown', onPointerDown);
-    stage.addEventListener('pointermove', onPointerMove);
-    stage.addEventListener('pointerup', onPointerUp);
-    stage.addEventListener('pointercancel', onPointerCancel);
-    stage.addEventListener('dblclick', onDoubleClick);
-    stage.addEventListener('wheel', onWheel, { passive: false });
-    stage.addEventListener('gesturestart', preventNativeGesture);
-    window.addEventListener('resize', onResize);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    stage.addEventListener('pointerdown', onPointerDown, { signal });
+    stage.addEventListener('pointermove', onPointerMove, { signal });
+    stage.addEventListener('pointerup', onPointerUp, { signal });
+    stage.addEventListener('pointercancel', onPointerCancel, { signal });
+    stage.addEventListener('dblclick', onDoubleClick, { signal });
+    stage.addEventListener('wheel', onWheel, { passive: false, signal });
+    stage.addEventListener('gesturestart', preventNativeGesture, { signal });
+    window.addEventListener('resize', onResize, { signal });
     return () => {
-      window.removeEventListener('resize', onResize);
+      listeners.abort();
       if (touched) touched.style.transform = '';
-      stage.removeEventListener('pointerdown', onPointerDown);
-      stage.removeEventListener('pointermove', onPointerMove);
-      stage.removeEventListener('pointerup', onPointerUp);
-      stage.removeEventListener('pointercancel', onPointerCancel);
-      stage.removeEventListener('dblclick', onDoubleClick);
-      stage.removeEventListener('wheel', onWheel);
-      stage.removeEventListener('gesturestart', preventNativeGesture);
       zoomRef.current = () => {};
-      panRef.current = () => false;
+      panRef.current = () => {};
     };
   }, [active, mediaKey, stageRef, trackRef, backdropRef]);
 

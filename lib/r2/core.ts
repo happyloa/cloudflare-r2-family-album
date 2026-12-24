@@ -80,6 +80,17 @@ export function inferType(
   return extension && VIDEO_FILE_EXTENSIONS.has(extension) ? "video" : "image";
 }
 
+// 列表、上傳、改名、移動與還原共用的媒體欄位，有縮圖時附上縮圖網址。
+export function describeMedia(key: string, hasThumb: boolean, contentType?: string): MediaFile {
+  const url = encodeKeyForUrl(key);
+  return {
+    key,
+    url,
+    ...(hasThumb ? { thumbnailUrl: url + '&thumb=1' } : {}),
+    type: inferType(key, contentType),
+  };
+}
+
 // ── 列表 ──
 
 type ListPage = {

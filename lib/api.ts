@@ -7,6 +7,11 @@ import { createLimitedRequest } from "@/lib/upload/body-limit";
 const MAX_JSON_BODY_BYTES = 256 * 1024;
 const MAX_CURSOR_LENGTH = 2048;
 
+export const NO_STORE = { "Cache-Control": "no-store" };
+
+/** 管理用的 JSON 回應，不讓瀏覽器或中間的快取留副本。 */
+export const noStoreJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
+
 /** 讀取有大小上限的 JSON 物件。格式不對、不是物件或超過上限時回 null。 */
 export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
   try {

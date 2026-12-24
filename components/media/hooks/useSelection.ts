@@ -8,10 +8,7 @@ export type SelectionId = string;
 export const makeSelectionId = (key: string, isFolder: boolean): SelectionId =>
   `${isFolder ? 'd' : 'f'}::${key}`;
 
-const parseSelectionId = (id: SelectionId): { key: string; isFolder: boolean } => {
-  const isFolder = id.startsWith('d::');
-  return { key: id.slice(3), isFolder };
-};
+const parseSelectionId = (id: SelectionId) => ({ key: id.slice(3), isFolder: id.startsWith('d') });
 
 export type ClickModifiers = {
   ctrlKey?: boolean;
@@ -32,15 +29,9 @@ export function useSelection(orderedIds: SelectionId[]) {
   // 清掉已不存在的項目（例如刪除、移動或切換資料夾後）
   useEffect(() => {
     setSelected((prev) => {
-      if (prev.size === 0) return prev;
       const valid = new Set(orderedIds);
-      let changed = false;
-      const next = new Set<SelectionId>();
-      prev.forEach((id) => {
-        if (valid.has(id)) next.add(id);
-        else changed = true;
-      });
-      return changed ? next : prev;
+      const remaining = [...prev].filter((id) => valid.has(id));
+      return remaining.length === prev.size ? prev : new Set(remaining);
     });
   }, [orderedIds]);
 
@@ -61,20 +52,13 @@ export function useSelection(orderedIds: SelectionId[]) {
     anchorRef.current = id;
   }, []);
 
-  const selectOnly = useCallback((id: SelectionId) => {
-    setSelected(new Set([id]));
-    anchorRef.current = id;
-  }, []);
-
   const selectAll = useCallback(() => {
     setSelected(new Set(orderedIds));
   }, [orderedIds]);
 
   // 處理點擊事件（含修飾鍵）
   const handleClick = useCallback(
-    (id: SelectionId, modifiers: ClickModifiers = {}) => {
-      const { ctrlKey, metaKey, shiftKey } = modifiers;
-
+    (id: SelectionId, { ctrlKey, metaKey, shiftKey }: ClickModifiers) => {
       if (shiftKey && anchorRef.current) {
         const anchorIndex = orderedIds.indexOf(anchorRef.current);
         const targetIndex = orderedIds.indexOf(id);
@@ -82,12 +66,7 @@ export function useSelection(orderedIds: SelectionId[]) {
           const [start, end] = anchorIndex < targetIndex
             ? [anchorIndex, targetIndex]
             : [targetIndex, anchorIndex];
-          const range = orderedIds.slice(start, end + 1);
-          setSelected((prev) => {
-            const next = new Set(prev);
-            range.forEach((rid) => next.add(rid));
-            return next;
-          });
+          setSelected((prev) => new Set([...prev, ...orderedIds.slice(start, end + 1)]));
           return;
         }
       }
@@ -97,9 +76,10 @@ export function useSelection(orderedIds: SelectionId[]) {
         return;
       }
 
-      selectOnly(id);
+      setSelected(new Set([id]));
+      anchorRef.current = id;
     },
-    [orderedIds, toggle, selectOnly]
+    [orderedIds, toggle]
   );
 
   const selectedItems = useMemo(

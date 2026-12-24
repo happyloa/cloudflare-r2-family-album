@@ -4,8 +4,8 @@ import {
   MediaFile,
   MediaListing,
   buildFolderKey,
-  encodeKeyForUrl,
-  inferType, thumbnailKey,
+  describeMedia,
+  thumbnailKey,
   listPage,
   listPageForClient,
   R2ActionError,
@@ -15,28 +15,19 @@ import { getUploadTime } from '../media-name';
 import { normalizePath } from '../path';
 
 // 取得媒體列表 (包含資料夾與檔案)
-type ListMediaOptions = {
-  cursor?: string;
-  limit?: number;
-};
-
-export async function listMedia(prefix = "", options: ListMediaOptions = {}): Promise<MediaListing> {
+export async function listMedia(prefix = "", options: { cursor?: string; limit?: number } = {}): Promise<MediaListing> {
   const normalizedPrefix = normalizePath(prefix);
   if (isReservedPath(normalizedPrefix)) throw new R2ActionError('垃圾桶須由管理模式查看', 403);
   const searchPrefix = buildFolderKey(normalizedPrefix);
 
   const { folders, contents, nextCursor } = await listPageForClient(searchPrefix, {
+    ...options,
     metadata: true,
-    cursor: options.cursor,
     delimiter: "/",
-    limit: options.limit,
   });
 
   const files: MediaFile[] = contents.filter(item => !isReservedPath(item.key)).map((item) => ({
-    key: item.key,
-    url: encodeKeyForUrl(item.key),
-    ...(thumbnailKey(item.customMetadata) ? { thumbnailUrl: encodeKeyForUrl(item.key) + '&thumb=1' } : {}),
-    type: inferType(item.key),
+    ...describeMedia(item.key, Boolean(thumbnailKey(item.customMetadata))),
     size: item.size,
     lastModified: getUploadTime(item.key) ?? item.lastModified,
   }));

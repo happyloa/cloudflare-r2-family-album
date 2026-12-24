@@ -11,8 +11,10 @@ function useScrolledPast(target: RefObject<HTMLElement | null>) {
   const [past, setPast] = useState(false);
   useEffect(() => {
     const element = target.current;
-    if (!element || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => {
+    if (!element) return;
+    const observer = new IntersectionObserver((entries) => {
+      // 裝置忙碌時，捲過與捲回會一次送來，以最新的一筆為準。
+      const entry = entries[entries.length - 1];
       setPast(!entry.isIntersecting && entry.boundingClientRect.top < 56);
     }, { rootMargin: '-56px 0px 0px' });
     observer.observe(element);

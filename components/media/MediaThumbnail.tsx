@@ -42,7 +42,6 @@ function VideoPreview({ src, alt, onReady, onDuration }: {
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    if (typeof IntersectionObserver === 'undefined') { setShouldLoad(true); return; }
     const near = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) setShouldLoad(true);
     }, { rootMargin: '300px' });

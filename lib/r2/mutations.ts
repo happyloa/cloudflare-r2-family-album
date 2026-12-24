@@ -12,8 +12,8 @@ import {
   collectKeys,
   copyObjectWithinBucket,
   deleteObjects,
-  encodeKeyForUrl,
-  inferType, thumbnailKey,
+  describeMedia,
+  thumbnailKey,
   listDirectEntries,
   objectExists,
   prefixHasObjects,
@@ -57,11 +57,10 @@ function buildUniqueFileName(
   existingNames: Set<string>,
 ) {
   let counter = 2;
-  let candidate = extension ? `${baseName}${extension}` : baseName;
+  let candidate = `${baseName}${extension}`;
 
   while (existingNames.has(candidate)) {
-    const numberedBase = `${baseName} (${counter})`;
-    candidate = extension ? `${numberedBase}${extension}` : numberedBase;
+    candidate = `${baseName} (${counter})${extension}`;
     counter += 1;
   }
 
@@ -283,10 +282,7 @@ export async function uploadFilesToR2(
       }
 
       return {
-        key,
-        url: encodeKeyForUrl(key),
-        ...(id ? { thumbnailUrl: encodeKeyForUrl(key) + '&thumb=1' } : {}),
-        type: inferType(key, contentType),
+        ...describeMedia(key, Boolean(id), contentType),
         size: file.size,
         lastModified: new Date().toISOString(),
       } satisfies MediaFile;
@@ -343,12 +339,7 @@ async function relocateFile(sourceKey: string, targetKey: string, folderNames: S
     hasThumb = Boolean(thumbnailKey(copied.customMetadata));
     await deleteObjects([sourceKey]);
   }
-  return {
-    key: targetKey,
-    url: encodeKeyForUrl(targetKey),
-    ...(hasThumb ? { thumbnailUrl: encodeKeyForUrl(targetKey) + '&thumb=1' } : {}),
-    type: inferType(targetKey),
-  };
+  return describeMedia(targetKey, hasThumb);
 }
 
 // 重新命名檔案
@@ -371,8 +362,41 @@ export async function renameFile(key: string, newName: string) {
   return relocateFile(normalizedKey, newKey, existingNames.folders);
 }
 
+// 資料夾改名與移動共用：整個子樹換前綴複製，全部確認後才刪除來源。
+// limitDepth 只用在移動；改名不會變深，外部程式建立的深層資料夾仍可以改名。
+async function relocateFolder(
+  sourcePath: string,
+  targetPath: string,
+  options: { limitDepth?: boolean; budget?: CopyBudget } = {},
+) {
+  await assertFolderDestinationAvailable(targetPath);
+
+  const sourcePrefix = buildFolderKey(sourcePath);
+  const targetPrefix = buildFolderKey(targetPath);
+  const keys = await collectKeys(sourcePath);
+  chargeCopyBudget(keys.length, options.budget);
+  const tasks = keys.map((sourceKey) => ({
+    sourceKey,
+    targetKey: swapKeyPrefix(sourceKey, sourcePrefix, targetPrefix),
+  }));
+  if (
+    options.limitDepth &&
+    (getDepth(targetPath) > MAX_FOLDER_DEPTH ||
+      tasks.some(({ targetKey }) => getDepth(getParentPath(targetKey)) > MAX_FOLDER_DEPTH))
+  ) {
+    throw new R2ActionError("移動後的子資料夾會超過兩層，請選擇較淺的目標位置。");
+  }
+
+  // 目的地已確認是空的，換前綴又是一對一，不會撞名，不必再列一次目的地。
+  // 外部程式在這段空檔寫入時，由複製的目的地條件回 409 並回滾。
+  await copyObjectsInBatches(tasks);
+  await deleteObjects(keys);
+
+  return { key: targetPath, name: getBaseName(targetPath) } satisfies FolderItem;
+}
+
 // 重新命名資料夾 (遞迴移動所有子項目)
-export async function renameFolder(key: string, newName: string, budget?: CopyBudget) {
+export async function renameFolder(key: string, newName: string) {
   const normalizedKey = normalizeStoredKey(key);
   const parent = getParentPath(normalizedKey);
   const parentPrefix = normalizeStoredPrefix(parent);
@@ -388,26 +412,7 @@ export async function renameFolder(key: string, newName: string, budget?: CopyBu
     } satisfies FolderItem;
   }
 
-  await assertFolderDestinationAvailable(newFolderPath);
-
-  const sourcePrefix = buildFolderKey(normalizedKey);
-  const targetPrefix = buildFolderKey(newFolderPath);
-  const keys = await collectKeys(normalizedKey);
-  chargeCopyBudget(keys.length, budget);
-
-  await copyObjectsInBatches(
-    keys.map((sourceKey) => ({
-      sourceKey,
-      targetKey: swapKeyPrefix(sourceKey, sourcePrefix, targetPrefix),
-    })),
-  );
-
-  await deleteObjects(keys);
-
-  return {
-    key: newFolderPath,
-    name: normalizedName,
-  } satisfies FolderItem;
+  return relocateFolder(normalizedKey, newFolderPath);
 }
 
 // ── 移動 ──
@@ -458,28 +463,8 @@ export async function moveFolder(key: string, targetPrefix: string, budget?: Cop
     : folderName;
   // 巢狀的同名資料夾搬到根目錄就會變成真正的保留路徑。
   if (isReservedPath(targetFolderPath)) throw new R2ActionError('保留路徑不能用於一般相簿操作');
-  await assertFolderDestinationAvailable(targetFolderPath);
 
-  const sourcePrefix = buildFolderKey(normalizedKey);
-  const targetPrefixKey = buildFolderKey(targetFolderPath);
-
-  const keys = await collectKeys(normalizedKey);
-  chargeCopyBudget(keys.length, budget);
-  const destinationKeys = keys.map(sourceKey => swapKeyPrefix(sourceKey, sourcePrefix, targetPrefixKey));
-  if (getDepth(targetFolderPath) > MAX_FOLDER_DEPTH || destinationKeys.some(targetKey => getDepth(getParentPath(targetKey)) > MAX_FOLDER_DEPTH)) {
-    throw new R2ActionError("移動後的子資料夾會超過兩層，請選擇較淺的目標位置。");
-  }
-
-  // 目的地已確認是空的，換前綴又是一對一，不會撞名，不必再列一次目的地。
-  // 外部程式在這段空檔寫入時，由複製的目的地條件回 409 並回滾。
-  await copyObjectsInBatches(keys.map((sourceKey, index) => ({ sourceKey, targetKey: destinationKeys[index] })));
-
-  await deleteObjects(keys);
-
-  return {
-    key: targetFolderPath,
-    name: folderName,
-  } satisfies FolderItem;
+  return relocateFolder(normalizedKey, targetFolderPath, { limitDepth: true, budget });
 }
 
 // ── 批次 ──

@@ -1,15 +1,12 @@
 import { streamMedia } from '@/lib/r2/stream';
 import { recordBytes } from '@/lib/album-context';
-import { NextRequest, NextResponse } from 'next/server';
-import { errorResponse, isValidCursor, readJsonObject } from '@/lib/api';
+import { NextRequest } from 'next/server';
+import { errorResponse, isValidCursor, NO_STORE, noStoreJson as json, readJsonObject } from '@/lib/api';
 import { requireAdmin } from '@/lib/ensure-admin';
 import { MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 import { R2ActionError } from '@/lib/r2';
 import { listTrash, permanentlyDeleteTrashFile, restoreTrashFile } from '@/lib/r2/trash';
 import { parseTrashKey } from '@/lib/trash-policy';
-
-const NO_STORE = { 'Cache-Control': 'no-store' };
-const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 
 export async function GET(request: NextRequest) {
   const file = request.nextUrl.searchParams.get('file');

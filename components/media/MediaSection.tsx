@@ -3,10 +3,10 @@
 import type { DragEvent, ReactNode } from 'react';
 
 import { getMediaName, isGeneratedName, isHeic } from '@/lib/media-name';
+import { CardControls } from './CardControls';
 import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import type { FilterOption } from './hooks/useMediaData';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
-import { CheckIcon, MoreIcon } from './icons';
 import { MediaThumbnail } from './MediaThumbnail';
 import { MediaFile } from './types';
 
@@ -15,7 +15,6 @@ const FEATURE_WINDOW = 4;
 const FEATURE_MIN_FILES = 5;
 
 export function MediaSection({
-  allFilesCount,
   files,
   hasMore,
   onSelect,
@@ -23,7 +22,6 @@ export function MediaSection({
   compact,
   controls,
   searchQuery,
-  showSearchEmpty = true,
   isAdmin,
   isSelected,
   selectionMode,
@@ -35,7 +33,6 @@ export function MediaSection({
   ambientKey,
   onAmbientImage
 }: CardInteractionProps & {
-  allFilesCount: number;
   files: MediaFile[];
   hasMore: boolean;
   onSelect: (file: MediaFile, trigger: HTMLElement) => void;
@@ -44,8 +41,6 @@ export function MediaSection({
   /** 標題列右側的篩選。資料夾裡只有照片時，篩選併入上方控制列，標題列也不必出現。 */
   controls?: ReactNode;
   searchQuery: string;
-  /** 搜尋沒有任何結果時，由上層的提示說明，這裡不再重複。 */
-  showSearchEmpty?: boolean;
   isSelected: (id: SelectionId) => boolean;
   onDragStart?: (file: MediaFile, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
@@ -56,8 +51,6 @@ export function MediaSection({
   const interactionsFor = useCardInteractions({ isAdmin, selectionMode, onItemClick, onToggleSelect, onContextMenu });
   const query = searchQuery.trim();
   const isFiltered = Boolean(query) || filter !== 'all';
-
-  if (!allFilesCount) return null;
 
   const featuredKey = !isAdmin && !isFiltered && !compact && files.length >= FEATURE_MIN_FILES
     ? files.slice(0, FEATURE_WINDOW).find((file) => file.type === 'image' && !isHeic(file.key))?.key
@@ -80,7 +73,7 @@ export function MediaSection({
         </div>
       ) : <h2 id="media-section-title" className="sr-only">照片與影片</h2>}
 
-      {files.length === 0 && (showSearchEmpty || !query) ? (
+      {files.length === 0 ? (
         <p className="py-10 text-center text-sm leading-6 text-surface-400">
           {query
             ? `沒有找到包含「${query}」的媒體，請換個關鍵字或清除搜尋。`
@@ -105,11 +98,7 @@ export function MediaSection({
               data-selected={selected || undefined}
               {...interactions.card}
               draggable={isAdmin}
-              onDragStart={(event) => {
-                if (!isAdmin) return;
-                event.stopPropagation();
-                onDragStart?.(item, event);
-              }}
+              onDragStart={(event) => { if (isAdmin) onDragStart?.(item, event); }}
               onDragEnd={() => onDragEnd?.()}
             >
               <button
@@ -131,33 +120,13 @@ export function MediaSection({
               </button>
 
               {isAdmin ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onToggleSelect(id);
-                    }}
-                    onTouchStart={(event) => event.stopPropagation()}
-                    className="tile-control tile-check"
-                    aria-label={`${selected ? '取消選取' : '選取'} ${name}`}
-                    aria-pressed={selected}
-                  >
-                    <CheckIcon key={String(selected)} className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onContextMenu(event, { key: item.key, isFolder: false });
-                    }}
-                    onTouchStart={(event) => event.stopPropagation()}
-                    className="tile-control tile-more"
-                    aria-label={`更多操作 ${name}`}
-                  >
-                    <MoreIcon />
-                  </button>
-                </>
+                <CardControls
+                  target={{ key: item.key, isFolder: false }}
+                  name={name}
+                  selected={selected}
+                  onToggleSelect={onToggleSelect}
+                  onContextMenu={onContextMenu}
+                />
               ) : null}
             </article>
           );

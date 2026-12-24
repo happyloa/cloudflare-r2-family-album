@@ -11,8 +11,11 @@ import { Dialog, Spinner } from './Dialog';
 import type { ConfirmFn } from './hooks/useDialogs';
 import { usePresence } from './hooks/usePresence';
 import { CloseIcon, RefreshIcon, RestoreIcon, TrashIcon } from './icons';
+import { mergeItemsByKey } from './listing';
 import { MediaThumbnail } from './MediaThumbnail';
 import { MediaPreviewModal } from './MediaPreviewModal';
+import { jsonRequest } from './request';
+import type { AuthorizedFetch } from './types';
 
 type ListingResponse = { error?: string; files: TrashMedia[]; nextCursor: string | null; retentionDays: number };
 type ActionResponse = { error?: string; completedKeys: string[]; failures: { key: string; error: string }[] };
@@ -29,7 +32,7 @@ async function readTrashResponse<T extends { error?: string }>(response: Respons
 export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged, confirm }: {
   open: boolean;
   revision: number;
-  authorizedFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  authorizedFetch: AuthorizedFetch;
   onClose: () => void;
   /** 參數是有變動的原位置資料夾。 */
   onChanged: (prefixes: string[]) => void;
@@ -61,7 +64,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
       const response = await authorizedFetch(`/api/trash${nextCursor ? `?cursor=${encodeURIComponent(nextCursor)}` : ''}`, { signal: request.signal });
       const data = await readTrashResponse<ListingResponse>(response, value => Array.isArray(value.files), '無法載入垃圾桶');
       if (request.signal.aborted) return;
-      setFiles(previous => [...new Map((nextCursor ? [...previous, ...data.files] : data.files).map((file: TrashMedia) => [file.key, file])).values()] as TrashMedia[]);
+      setFiles(previous => mergeItemsByKey(nextCursor ? previous : [], data.files));
       setCursor(data.nextCursor ?? null);
       setRetentionDays(data.retentionDays);
       setNow(Date.now());
@@ -97,7 +100,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
       const completedKeys: string[] = [];
       const failures: ActionResponse['failures'] = [];
       for (let offset = 0; offset < keys.length; offset += MAX_TRASH_ITEMS_PER_REQUEST) {
-        const response = await authorizedFetch('/api/trash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, keys: keys.slice(offset, offset + MAX_TRASH_ITEMS_PER_REQUEST) }) });
+        const response = await authorizedFetch('/api/trash', jsonRequest('POST', { action, keys: keys.slice(offset, offset + MAX_TRASH_ITEMS_PER_REQUEST) }));
         const data = await readTrashResponse<ActionResponse>(response, value => Array.isArray(value.completedKeys) && Array.isArray(value.failures), '操作失敗，請重新整理後確認結果');
         completedKeys.push(...data.completedKeys); failures.push(...data.failures);
       }

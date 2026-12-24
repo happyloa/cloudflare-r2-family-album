@@ -49,33 +49,14 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(active: boolea
       if (event.key !== 'Tab') return;
 
       const focusable = getFocusableElements(containerRef.current);
-      if (focusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-
-      if (!active || !containerRef.current?.contains(active)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-        return;
-      }
-
-      if (event.shiftKey) {
-        if (active === first) {
-          event.preventDefault();
-          last.focus();
-        }
-        return;
-      }
-
-      if (active === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      const [edge, target] = event.shiftKey
+        ? [focusable[0], focusable.at(-1)]
+        : [focusable.at(-1), focusable[0]];
+      const focused = document.activeElement;
+      // 焦點還在中間時交給瀏覽器；到了盡頭、跑到對話框外，或沒有能聚焦的元素時才接手。
+      if (target && focused !== edge && containerRef.current?.contains(focused)) return;
+      event.preventDefault();
+      target?.focus();
     };
 
     document.addEventListener('keydown', handleKeyDown);

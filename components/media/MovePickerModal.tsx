@@ -1,80 +1,70 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { getDepth, getPathTrail } from '@/lib/path';
 import { Dialog, DialogHeader, Spinner } from './Dialog';
 import { usePresence } from './hooks/usePresence';
 import { ChevronRightIcon, FolderIcon, HomeIcon } from './icons';
-import { fetchListingPage } from './listing';
+import { fetchListingPage, mergeItemsByKey } from './listing';
 import { FolderItem, MediaTarget } from './types';
 
 const FOLDER_PAGE_SIZE = 100;
 
-function mergeFolders(current: FolderItem[], incoming: FolderItem[]) {
-  const foldersByKey = new Map(current.map((folder) => [folder.key, folder]));
-
-  for (const folder of incoming) {
-    foldersByKey.set(folder.key, folder);
-  }
-
-  return Array.from(foldersByKey.values());
-}
-
-/**
- * MovePickerModal: 以資料夾瀏覽方式選擇移動目的地（取代輸入路徑）
- * 單一移動與批次移動共用。會擋掉「移到自己/子資料夾」與超過層數的目的地。
- */
-export function MovePickerModal({
-  open,
-  items,
-  startPrefix,
-  maxDepth,
-  onCancel,
-  onConfirm
-}: {
+type MovePickerModalProps = {
   open: boolean;
   items: MediaTarget[];
   startPrefix: string;
   maxDepth: number;
   onCancel: () => void;
   onConfirm: (targetPrefix: string) => void | Promise<void>;
-}) {
-  const [browsePrefix, setBrowsePrefix] = useState('');
+};
+
+/**
+ * MovePickerModal: 以資料夾瀏覽方式選擇移動目的地（取代輸入路徑）
+ * 單一移動與批次移動共用。會擋掉「移到自己/子資料夾」與超過層數的目的地。
+ */
+export function MovePickerModal({ open, items, ...props }: MovePickerModalProps) {
+  // 關閉後呼叫端會清空 items，離場動畫仍顯示原本的內容。
+  const { shown, closing, round } = usePresence(open ? items : null);
+  // 每次開啟都重新掛載，從目前的資料夾開始瀏覽。
+  return shown ? <MovePicker key={round} items={shown} closing={closing} {...props} /> : null;
+}
+
+function MovePicker({
+  items,
+  closing,
+  startPrefix,
+  maxDepth,
+  onCancel,
+  onConfirm
+}: Omit<MovePickerModalProps, 'open'> & { closing: boolean }) {
+  const [origin, setOrigin] = useState(startPrefix);
+  const [browsePrefix, setBrowsePrefix] = useState(startPrefix);
   const [folders, setFolders] = useState<FolderItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const requestVersionRef = useRef(0);
-  const requestControllerRef = useRef<AbortController | null>(null);
-  const loadedPrefixRef = useRef<string | null>(null);
-  const loadingMoreRef = useRef(false);
-  const resettingPrefixRef = useRef(false);
-  // 關閉後呼叫端會清空 items，離場動畫仍顯示原本的內容。
-  const { shown, closing } = usePresence(open ? items : null);
+  const requestRef = useRef<AbortController | null>(null);
   const titleId = useId();
   const descriptionId = useId();
 
-  const movingFolder = items.some((item) => item.isFolder);
-  const sourceFolderKeys = useMemo(
-    () => items.filter((item) => item.isFolder).map((item) => item.key),
-    [items]
-  );
+  // 開著時按瀏覽器的返回會換資料夾，目的地跟著回到新的位置。
+  if (!closing && origin !== startPrefix) {
+    setOrigin(startPrefix);
+    setBrowsePrefix(startPrefix);
+    setSubmitting(false);
+  }
 
   // 子資料夾的排序可能在照片之後，所以一路載完所有分頁，第一頁到了就先顯示。
   // 中途失敗時保留已載入的資料夾，由「再試一次」從同一個位置接續。
-  const loadFolders = useCallback(async (prefix: string, startCursor: string | null = null) => {
-    if (startCursor && (loadingMoreRef.current || loadedPrefixRef.current !== prefix)) return;
-    const version = ++requestVersionRef.current;
-    requestControllerRef.current?.abort();
+  const loadFolders = async (startCursor: string | null = null) => {
+    if (requestRef.current) return;
     const controller = new AbortController();
-    requestControllerRef.current = controller;
-    loadedPrefixRef.current = prefix;
-    loadingMoreRef.current = Boolean(startCursor);
+    requestRef.current = controller;
+    const isStale = () => requestRef.current !== controller;
     setLoadError(null);
-    setLoadingMore(Boolean(startCursor));
     if (!startCursor) {
       setLoading(true);
       setFolders([]);
@@ -84,75 +74,36 @@ export function MovePickerModal({
     let cursor = startCursor;
     try {
       do {
-        const data = await fetchListingPage({ prefix, cursor, limit: FOLDER_PAGE_SIZE, controller });
-        if (version !== requestVersionRef.current) return;
+        const data = await fetchListingPage({ prefix: browsePrefix, cursor, limit: FOLDER_PAGE_SIZE, controller });
+        if (isStale()) return;
         cursor = data.nextCursor ?? null;
-        setFolders(current => mergeFolders(current, data.folders ?? []));
+        setFolders(current => mergeItemsByKey(current, data.folders ?? []));
         setNextCursor(cursor);
-        loadingMoreRef.current = Boolean(cursor);
         setLoading(false);
-        setLoadingMore(Boolean(cursor));
       } while (cursor);
     } catch {
-      if (version === requestVersionRef.current) setLoadError('無法載入目的地資料夾，請檢查連線後再試一次。');
+      if (!isStale()) setLoadError('無法載入目的地資料夾，請檢查連線後再試一次。');
     } finally {
-      if (version === requestVersionRef.current) {
-        requestControllerRef.current = null;
-        loadingMoreRef.current = false;
+      if (!isStale()) {
+        requestRef.current = null;
         setLoading(false);
-        setLoadingMore(false);
       }
     }
-  }, []);
+  };
 
-  const browseTo = useCallback((prefix: string) => {
-    if (prefix === browsePrefix) return;
-
-    requestVersionRef.current += 1;
-    requestControllerRef.current?.abort();
-    requestControllerRef.current = null;
-    loadingMoreRef.current = false;
-    setLoadingMore(false);
-    setBrowsePrefix(prefix);
-  }, [browsePrefix]);
-
+  // 換位置、關閉或卸載時，中止還沒讀完的清單。
   useEffect(() => {
+    if (closing) return;
+    void loadFolders();
     return () => {
-      requestVersionRef.current += 1;
-      requestControllerRef.current?.abort();
+      requestRef.current?.abort();
+      requestRef.current = null;
     };
-  }, []);
+  }, [browsePrefix, startPrefix, closing]);
 
-  useEffect(() => {
-    if (open) return;
-
-    requestVersionRef.current += 1;
-    requestControllerRef.current?.abort();
-    requestControllerRef.current = null;
-    loadingMoreRef.current = false;
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    resettingPrefixRef.current = true;
-    setBrowsePrefix(startPrefix);
-    setSubmitting(false);
-  }, [open, startPrefix]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    if (resettingPrefixRef.current) {
-      if (browsePrefix !== startPrefix) return;
-      resettingPrefixRef.current = false;
-    }
-
-    void loadFolders(browsePrefix);
-  }, [browsePrefix, loadFolders, open, startPrefix]);
-
-  const trail = useMemo(() => [{ label: '根目錄', key: '' }, ...getPathTrail(browsePrefix)], [browsePrefix]);
-
-  if (!shown) return null;
+  const trail = [{ label: '根目錄', key: '' }, ...getPathTrail(browsePrefix)];
+  const sourceFolderKeys = items.filter((item) => item.isFolder).map((item) => item.key);
+  const movingFolder = sourceFolderKeys.length > 0;
 
   const isSourceOrDescendant = (folderKey: string) =>
     sourceFolderKeys.some((src) => folderKey === src || folderKey.startsWith(`${src}/`));
@@ -176,7 +127,7 @@ export function MovePickerModal({
   return (
     <Dialog closing={closing} busy={submitting} size="md" labelledBy={titleId} describedBy={descriptionId} onClose={onCancel}>
       <div className="flex flex-col gap-4">
-        <DialogHeader titleId={titleId} descriptionId={descriptionId} title={`移動 ${shown.length} 個項目`}>
+        <DialogHeader titleId={titleId} descriptionId={descriptionId} title={`移動 ${items.length} 個項目`}>
           點選資料夾進入，再按「移動到這裡」。
         </DialogHeader>
 
@@ -189,7 +140,7 @@ export function MovePickerModal({
                 {index > 0 ? <ChevronRightIcon className="size-3.5 shrink-0 text-surface-500" /> : null}
                 <button
                   type="button"
-                  onClick={() => browseTo(crumb.key)}
+                  onClick={() => setBrowsePrefix(crumb.key)}
                   disabled={submitting}
                   aria-current={isLast ? 'location' : undefined}
                   className={`flex min-h-9 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-medium transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-50 ${isLast ? 'text-surface-50' : 'text-surface-300'}`}
@@ -211,7 +162,7 @@ export function MovePickerModal({
           ) : loadError && !nextCursor ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
               <p role="alert" className="text-sm text-red-200">{loadError}</p>
-              <button type="button" onClick={() => void loadFolders(browsePrefix)} disabled={submitting} className="btn btn-quiet">
+              <button type="button" onClick={() => void loadFolders()} disabled={submitting} className="btn btn-quiet">
                 再試一次
               </button>
             </div>
@@ -230,7 +181,7 @@ export function MovePickerModal({
                       key={folder.key}
                       type="button"
                       disabled={submitting || !enterable}
-                      onClick={() => browseTo(folder.key)}
+                      onClick={() => setBrowsePrefix(folder.key)}
                       aria-label={`${folder.name || '未命名'}${isSource ? '，來源資料夾，無法選擇' : !enterable ? '，已達最大層數' : '，進入資料夾'}`}
                       className="group flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-surface-100 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
                     >
@@ -247,17 +198,17 @@ export function MovePickerModal({
                   );
                 })
               )}
+              {/* 清單會自己載到最後一頁，所以還有下一頁又沒有錯誤時，就是正在載入。 */}
               {nextCursor ? (
                 <div className="p-1.5">
                   {loadError ? <p role="alert" className="pb-2 text-sm text-red-200">{loadError}</p> : null}
                   <button
                     type="button"
-                    onClick={() => void loadFolders(browsePrefix, nextCursor)}
-                    disabled={loadingMore || submitting}
+                    onClick={() => void loadFolders(nextCursor)}
+                    disabled={!loadError || submitting}
                     className="btn btn-quiet w-full"
                   >
-                    {loadingMore ? <Spinner /> : null}
-                    {loadingMore ? '載入中…' : loadError ? '再試一次' : '載入更多'}
+                    {loadError ? '再試一次' : <><Spinner />載入中…</>}
                   </button>
                 </div>
               ) : null}

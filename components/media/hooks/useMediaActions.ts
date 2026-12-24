@@ -1,16 +1,14 @@
 import { useState } from "react";
-import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
+import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 
 import { getMediaName } from '@/lib/media-name';
-import { getDepth, getPathSegments, normalizePath, sanitizeName } from '@/lib/path';
-import { FolderItem, MediaFile, MediaTarget, MessageTone } from "../types";
+import { getDepth, getPathSegments, normalizePath } from '@/lib/path';
+import { jsonRequest } from "../request";
+import { AuthorizedFetch, FolderItem, MediaFile, MediaTarget, MessageTone } from "../types";
 import type { ConfirmFn } from './useDialogs';
 
 type UseMediaActionsProps = {
-  authorizedFetch: (
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ) => Promise<Response>;
+  authorizedFetch: AuthorizedFetch;
   requestAdminToken: (promptMessage?: string) => Promise<boolean>;
   confirm: ConfirmFn;
   pushMessage: (text: string, tone: MessageTone) => void;
@@ -67,18 +65,8 @@ export function useMediaActions({
     const allowed = await requestAdminToken("請輸入管理密碼以建立資料夾");
     if (!allowed) return false;
 
-    const safeName = sanitizeName(name);
-
-    if (!safeName) {
-      pushMessage("請輸入資料夾名稱", "error");
-      return false;
-    }
-
-    if (safeName.length > MAX_FOLDER_NAME_LENGTH) {
-      pushMessage("資料夾名稱最多 30 個字", "error");
-      return false;
-    }
-
+    // 名稱已由 NewFolderModal 清理並檢查，伺服器也會再驗證。
+    // 對話框開著時仍可能按返回鍵換資料夾，所以層數要在這裡看。
     const nextDepth = getDepth(currentPrefix) + 1;
     if (nextDepth > MAX_FOLDER_DEPTH) {
       pushMessage("資料夾層數最多兩層，無法在此建立新資料夾", "error");
@@ -86,15 +74,11 @@ export function useMediaActions({
     }
 
     try {
-      const response = await authorizedFetch("/api/media", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create-folder",
-          name: safeName,
-          prefix: currentPrefix,
-        }),
-      });
+      const response = await authorizedFetch("/api/media", jsonRequest("POST", {
+        action: "create-folder",
+        name,
+        prefix: currentPrefix,
+      }));
 
       if (!response.ok) {
         pushMessage(await describeActionFailure(response, "建立資料夾失敗"), "error");
@@ -121,11 +105,7 @@ export function useMediaActions({
   const handleRename = async (newName: string) => {
     if (!renameTarget || !newName) return;
     try {
-      const response = await authorizedFetch("/api/media", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rename", ...renameTarget, newName }),
-      });
+      const response = await authorizedFetch("/api/media", jsonRequest("PATCH", { action: "rename", ...renameTarget, newName }));
       if (!response.ok) {
         pushMessage(await describeActionFailure(response, "重新命名失敗，請稍後再試"), "error");
         await loadMedia(currentPrefix, { silent: true });
@@ -177,11 +157,7 @@ export function useMediaActions({
     try {
       for (let offset = 0; offset < movableItems.length; offset += MAX_MOVE_ITEMS_PER_REQUEST) {
         const chunk = movableItems.slice(offset, offset + MAX_MOVE_ITEMS_PER_REQUEST);
-        const response = await authorizedFetch("/api/media", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "batch-move", items: chunk, targetPrefix: normalizedTargetPrefix }),
-        });
+        const response = await authorizedFetch("/api/media", jsonRequest("PATCH", { action: "batch-move", items: chunk, targetPrefix: normalizedTargetPrefix }));
         if (!response.ok) {
           const reason = await describeActionFailure(response, "批次移動失敗，請稍後再試");
           pushMessage(`${completedCount ? `先前已移動 ${completedCount} 個項目。` : ''}${reason}`, "error");
@@ -232,11 +208,8 @@ export function useMediaActions({
     removeLocalItems(items);
     try {
       for (let offset = 0; offset < items.length; offset += MAX_TRASH_ITEMS_PER_REQUEST) {
-        const response = await authorizedFetch("/api/media", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "batch-delete", items: items.slice(offset, offset + MAX_TRASH_ITEMS_PER_REQUEST) }),
-        });
+        const chunk = items.slice(offset, offset + MAX_TRASH_ITEMS_PER_REQUEST);
+        const response = await authorizedFetch("/api/media", jsonRequest("DELETE", { action: "batch-delete", items: chunk }));
         if (!response.ok) {
           pushMessage(await describeActionFailure(response, "刪除失敗，請稍後再試"), "error");
           await loadMedia(currentPrefix, { silent: true });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type AuthorizedFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+import type { AuthorizedFetch } from '../types';
+
 type BucketUsageResponse = { totalBytes?: number };
 
 /**
@@ -13,20 +14,19 @@ export function useBucketUsage(enabled: boolean, authorizedFetch: AuthorizedFetc
   const [error, setError] = useState('');
   const requestVersionRef = useRef(0);
 
-  const refresh = useCallback(async (force = false) => {
+  const refresh = useCallback(async () => {
     if (!enabled) return;
     const version = ++requestVersionRef.current;
 
     setLoading(true);
     try {
       setError('');
-      const response = await authorizedFetch(`/api/media/usage${force ? '?force=true' : ''}`);
+      const response = await authorizedFetch('/api/media/usage');
       if (!response.ok) throw new Error('Failed to fetch usage');
-      const data = (await response.json()) as BucketUsageResponse;
+      const { totalBytes } = (await response.json()) as BucketUsageResponse;
       if (version !== requestVersionRef.current) return;
-      const parsed = Number(data?.totalBytes);
-      if (typeof data.totalBytes !== 'number' || !Number.isFinite(parsed) || parsed < 0) throw new Error('Invalid usage response');
-      setUsageBytes(parsed);
+      if (typeof totalBytes !== 'number' || !Number.isFinite(totalBytes) || totalBytes < 0) throw new Error('Invalid usage response');
+      setUsageBytes(totalBytes);
     } catch (err) {
       if (version !== requestVersionRef.current) return;
       console.error('Failed to load bucket usage', err);
@@ -39,7 +39,6 @@ export function useBucketUsage(enabled: boolean, authorizedFetch: AuthorizedFetc
 
   useEffect(() => {
     if (!enabled) {
-      requestVersionRef.current += 1;
       setUsageBytes(null);
       setError('');
       setLoading(false);

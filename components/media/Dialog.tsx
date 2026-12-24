@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 
 import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
@@ -23,7 +23,6 @@ export function Dialog({
   zIndex = 70,
   labelledBy,
   describedBy,
-  initialFocus,
   onClose,
   children
 }: {
@@ -36,12 +35,11 @@ export function Dialog({
   zIndex?: number;
   labelledBy: string;
   describedBy?: string;
-  initialFocus?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
   const requestClose = () => { if (!busy && !closing) onClose(); };
-  const panelRef = useFocusTrap<HTMLDivElement>(!closing, { onEscape: requestClose, initialFocus });
+  const panelRef = useFocusTrap<HTMLDivElement>(!closing, { onEscape: requestClose });
   const backdrop = useBackdropClose();
 
   return (

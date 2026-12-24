@@ -66,7 +66,6 @@ export function ContextMenu({
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 
       const items = getMenuItems();
-      if (items.length === 0) return;
       event.preventDefault();
       const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
       const delta = event.key === 'ArrowDown' ? 1 : -1;
@@ -90,9 +89,7 @@ export function ContextMenu({
       document.removeEventListener('keydown', handleKey);
       window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', onClose);
-      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus({ preventScroll: true });
-      }
+      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [open, onClose]);
 

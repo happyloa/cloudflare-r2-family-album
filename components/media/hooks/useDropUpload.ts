@@ -8,7 +8,7 @@ import {
 } from '@/lib/upload/constants';
 
 import { BUCKET_LIMIT_BYTES } from '@/lib/constants';
-import { MediaFile, MessageTone } from '../types';
+import { MediaFile, MessageTone, UploadFailure } from '../types';
 import type { ConfirmFn } from './useDialogs';
 
 export type UploadStatus = {
@@ -18,11 +18,10 @@ export type UploadStatus = {
   progress: number | null;
   prefix: string;
 };
-export type UploadIssue = { name: string; error: string };
-export type UploadIssues = { items: (UploadIssue & { id: number })[]; /** 有檔案沒通過檢查時，伺服器整批都不收。 */ rejected: boolean };
+export type UploadIssues = { items: (UploadFailure & { id: number })[]; /** 有檔案沒通過檢查時，伺服器整批都不收。 */ rejected: boolean };
 const NO_ISSUES: UploadIssues = { items: [], rejected: false };
 // 同一批可能有同名檔案，用順序當 id。
-const listIssues = (items: UploadIssue[], rejected: boolean): UploadIssues => ({ items: items.map((item, id) => ({ ...item, id })), rejected });
+const listIssues = (items: UploadFailure[], rejected: boolean): UploadIssues => ({ items: items.map((item, id) => ({ ...item, id })), rejected });
 
 // 整批被拒時列出前幾個未通過檢查的檔案與原因，使用者才知道要拿掉哪個檔案。
 function describeUploadFailure(response: UploadResult) {
@@ -58,7 +57,7 @@ type UseDropUploadProps = {
   pushMessage: (text: string, tone: MessageTone) => void;
   confirm: ConfirmFn;
   usageBytes: number | null;
-  refreshUsage: (force?: boolean) => void | Promise<void>;
+  refreshUsage: () => void | Promise<void>;
   loadMedia: (prefix?: string, options?: { silent?: boolean }) => Promise<void>;
   upsertLocalItems: (items: { files?: MediaFile[]; prefix?: string }) => void;
   onContentChanged?: (prefixes: string[]) => void;
@@ -185,8 +184,7 @@ export function useDropUpload({
           onContentChanged?.([uploadPrefix]);
           try { await loadMedia(uploadPrefix, { silent: true }); } catch { /* 保留下面的上傳錯誤訊息。 */ }
           void refreshUsage();
-          pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
-          return;
+          throw error; // 訊息由最外層的 catch 顯示。
         }
 
         // 伺服器只在整批拒收或全部寫入失敗時回錯誤狀態。

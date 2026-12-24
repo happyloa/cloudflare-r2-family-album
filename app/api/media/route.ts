@@ -17,7 +17,7 @@ import {
   renameFolder,
 } from "@/lib/r2";
 
-type BatchItem = { key: string; isFolder?: boolean };
+type BatchItem = { key: string; isFolder: boolean };
 
 const badRequest = (error: string) => NextResponse.json({ error }, { status: 400 });
 const invalidRequestBody = () => badRequest("請求內容格式錯誤");
@@ -42,14 +42,14 @@ function parseBatchItems(value: unknown): BatchItem[] | null {
     if (typeof key !== "string" || !key || key.length > 1024 || hasPeriodOnlyPathSegment(key)) return null;
     const isFolder = (raw as { isFolder?: unknown }).isFolder;
     if (isFolder !== undefined && typeof isFolder !== "boolean") return null;
-    items.push({ key, isFolder });
+    items.push({ key, isFolder: Boolean(isFolder) });
   }
   return items;
 }
 
 // 驗證建立資料夾請求
-function validateCreateFolder(prefix: string, name: string | undefined) {
-  if (!name || !sanitizeName(name) || isPeriodOnlyPathSegment(sanitizeName(name))) return "請輸入有效的資料夾名稱";
+function validateCreateFolder(prefix: string, name: string) {
+  if (!sanitizeName(name) || isPeriodOnlyPathSegment(sanitizeName(name))) return "請輸入有效的資料夾名稱";
   if (hasPeriodOnlyPathSegment(prefix)) return "資料夾路徑無效";
 
   if (name.length > MAX_FOLDER_NAME_LENGTH) {
@@ -65,14 +65,13 @@ function validateCreateFolder(prefix: string, name: string | undefined) {
 
 // 驗證重新命名請求 (檔案與資料夾共用)
 function validateRename(
-  isFolder: boolean | undefined,
+  isFolder: boolean,
   newName: string,
 ) {
   if (!sanitizeName(newName) || isPeriodOnlyPathSegment(sanitizeName(newName))) return "請輸入有效的名稱";
   if (newName.length > MAX_FILE_NAME_LENGTH) return `檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元`;
-  if (!isFolder) return null;
 
-  if (newName.length > MAX_FOLDER_NAME_LENGTH) {
+  if (isFolder && newName.length > MAX_FOLDER_NAME_LENGTH) {
     return `資料夾名稱最多 ${MAX_FOLDER_NAME_LENGTH} 個字`;
   }
 
@@ -82,7 +81,7 @@ function validateRename(
 // 驗證移動項目請求 (包含深度檢查)
 function validateMoveTarget(
   targetPrefix: string,
-  isFolder: boolean | undefined,
+  isFolder: boolean,
 ) {
   if (hasPeriodOnlyPathSegment(targetPrefix)) return "目標路徑無效";
   const targetDepth = getDepth(targetPrefix);
@@ -106,7 +105,6 @@ export async function GET(request: NextRequest) {
     const file = request.nextUrl.searchParams.get("file");
     if (file !== null) return await streamMedia(request, file);
     const prefix = request.nextUrl.searchParams.get("prefix") || "";
-    const limitParam = request.nextUrl.searchParams.get("limit");
     const cursor = request.nextUrl.searchParams.get("cursor") || undefined;
 
     if (cursor && !isValidCursor(cursor)) {
@@ -117,11 +115,9 @@ export async function GET(request: NextRequest) {
     }
 
     // 沒帶 limit 時也套用上限，避免 R2 預設一次列出 1000 筆。
-    const limit = limitParam === null ? 200 : Number(limitParam);
-    if (
-      limitParam !== null &&
-      (!/^\d+$/.test(limitParam) || limit < 1 || limit > 200)
-    ) {
+    const limitParam = request.nextUrl.searchParams.get("limit") ?? "200";
+    const limit = Number(limitParam);
+    if (!/^\d+$/.test(limitParam) || limit < 1 || limit > 200) {
       return NextResponse.json(
         { error: "每頁數量必須是 1 到 200", code: "INVALID_LIMIT" },
         { status: 400 },
@@ -146,13 +142,13 @@ export async function POST(request: NextRequest) {
     const body = await readJsonObject(request);
     if (!body) return invalidRequestBody();
 
-    if (body?.action === "validate") {
+    if (body.action === "validate") {
       if (request.headers.get('x-admin-token') !== process.env.ADMIN_ACCESS_TOKEN) return badRequest("請重新登入");
       return startSession(request);
     }
 
-    if (body?.action === "logout") return endSession(request);
-    if (body?.action !== "create-folder") return badRequest("未知的請求");
+    if (body.action === "logout") return endSession(request);
+    if (body.action !== "create-folder") return badRequest("未知的請求");
 
     const prefix = parseOptionalString(body.prefix);
     if (prefix === null || typeof body.name !== "string") {
@@ -181,7 +177,7 @@ export async function PATCH(request: NextRequest) {
     if (!body) return invalidRequestBody();
 
     // 批次移動：將多個項目移動到同一個目標路徑
-    if (body?.action === "batch-move") {
+    if (body.action === "batch-move") {
       const items = parseBatchItems(body.items);
       if (!items) return badRequest(`請選擇 1 到 ${MAX_BATCH_ITEMS} 個有效項目。`);
       if (!("targetPrefix" in body)) return badRequest("缺少目標路徑");
@@ -192,14 +188,11 @@ export async function PATCH(request: NextRequest) {
       const moveError = validateMoveTarget(targetPrefix, hasFolder);
       if (moveError) return badRequest(moveError);
 
-      await batchMove(
-        items.map((item) => ({ key: item.key, isFolder: Boolean(item.isFolder) })),
-        targetPrefix,
-      );
+      await batchMove(items, targetPrefix);
       return NextResponse.json({ ok: true });
     }
 
-    if (body?.action !== "rename" && body?.action !== "move") return badRequest("未知的請求");
+    if (body.action !== "rename" && body.action !== "move") return badRequest("未知的請求");
 
     if (!body.key) return badRequest("缺少必要參數");
     if (typeof body.key !== "string") return invalidRequestBody();
@@ -253,18 +246,14 @@ export async function DELETE(request: NextRequest) {
     const body = await readJsonObject(request);
     if (!body) return invalidRequestBody();
 
+    if (body.action !== "batch-delete") return badRequest("未知的請求");
+
     // 批次刪除：一次刪除多個檔案與資料夾
-    if (body?.action === "batch-delete") {
-      const items = parseBatchItems(body.items);
-      if (!items) return badRequest(`請選擇 1 到 ${MAX_BATCH_ITEMS} 個有效項目。`);
+    const items = parseBatchItems(body.items);
+    if (!items) return badRequest(`請選擇 1 到 ${MAX_BATCH_ITEMS} 個有效項目。`);
 
-      await batchDelete(
-        items.map((item) => ({ key: item.key, isFolder: Boolean(item.isFolder) })),
-      );
-      return NextResponse.json({});
-    }
-
-    return badRequest("未知的請求");
+    await batchDelete(items);
+    return NextResponse.json({});
   } catch (error) {
     return errorResponse(error, "Failed to delete item", "刪除失敗");
   }

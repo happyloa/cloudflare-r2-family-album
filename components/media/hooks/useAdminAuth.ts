@@ -5,6 +5,7 @@ import {
   ADMIN_TOKEN_STORAGE_KEY,
   MAX_ADMIN_TOKEN_LENGTH,
 } from "../constants";
+import { jsonRequest } from "../request";
 import { MessageTone } from "../types";
 import type { OpenPasswordFn } from "./useDialogs";
 
@@ -15,10 +16,9 @@ type UseAdminAuthProps = {
 
 // 密碼僅用於登入。後續要求同時需要 HttpOnly Cookie 和記憶體中的隨機憑證。
 export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
-  const [adminToken, setAdminToken] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
   const [expiresAt, setExpiresAt] = useState(0);
-  const isAdmin = Boolean(adminToken);
-  const adminTimeoutRef = useRef<number | null>(null);
+  const adminTimeoutRef = useRef<number>(undefined);
   // 同步保存最新 token，供非同步流程（如拖曳上傳）在 setState 尚未 flush 時讀取
   const adminTokenRef = useRef("");
   const validationVersionRef = useRef(0);
@@ -30,17 +30,14 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
       const current = adminTokenRef.current;
       if (current) {
         void fetch('/api/media', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-token': current },
-          body: JSON.stringify({ action: 'logout' }), keepalive: true,
+          ...jsonRequest('POST', { action: 'logout' }, { 'x-admin-token': current }),
+          keepalive: true,
         }).catch(() => {});
       }
-      setAdminToken("");
+      setIsAdmin(false);
       adminTokenRef.current = "";
 
-      if (adminTimeoutRef.current) {
-        window.clearTimeout(adminTimeoutRef.current);
-        adminTimeoutRef.current = null;
-      }
+      window.clearTimeout(adminTimeoutRef.current);
 
       if (notice) {
         pushMessage(notice, "info");
@@ -48,18 +45,6 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
     },
     [pushMessage],
   );
-
-  // 重設逾時倒數計時器
-  const resetAdminTimeout = useCallback(() => {
-    if (adminTimeoutRef.current) {
-      window.clearTimeout(adminTimeoutRef.current);
-    }
-
-    setExpiresAt(Date.now() + ADMIN_SESSION_DURATION_MS);
-    adminTimeoutRef.current = window.setTimeout(() => {
-      clearAdminSession("管理模式已逾時，請重新輸入。");
-    }, ADMIN_SESSION_DURATION_MS);
-  }, [clearAdminSession]);
 
   // 驗證並套用 Token
   const validateAndApplyToken = useCallback(
@@ -88,29 +73,16 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
 
       try {
         const response = await fetch("/api/media", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-admin-token": trimmed,
-          },
-          body: JSON.stringify({ action: "validate" }),
+          ...jsonRequest("POST", { action: "validate" }, { "x-admin-token": trimmed }),
           signal: AbortSignal.timeout(10000),
         });
         if (version !== validationVersionRef.current) return false;
 
         if (!response.ok) {
-          let payload: {
+          const payload = await response.json().catch(() => null) as {
             remainingAttempts?: number;
             retryAfterMinutes?: number;
-          } | null = null;
-          try {
-            payload = (await response.json()) as {
-              remainingAttempts?: number;
-              retryAfterMinutes?: number;
-            };
-          } catch {
-            payload = null;
-          }
+          } | null;
 
           clearAdminSession();
           if (response.status === 429) {
@@ -128,9 +100,13 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
 
         const { token: session } = await response.json() as { token?: unknown };
         if (version !== validationVersionRef.current || typeof session !== 'string' || !session.startsWith('session.')) return false;
-        setAdminToken(session);
+        setIsAdmin(true);
         adminTokenRef.current = session;
-        resetAdminTimeout();
+        window.clearTimeout(adminTimeoutRef.current);
+        setExpiresAt(Date.now() + ADMIN_SESSION_DURATION_MS);
+        adminTimeoutRef.current = window.setTimeout(() => {
+          clearAdminSession("管理模式已逾時，請重新輸入。");
+        }, ADMIN_SESSION_DURATION_MS);
         pushMessage("已啟用管理模式", "success");
         return true;
       } catch {
@@ -138,23 +114,14 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         return false;
       }
     },
-    [clearAdminSession, pushMessage, resetAdminTimeout],
+    [clearAdminSession, pushMessage],
   );
 
   // 請求輸入管理員 Token (用於敏感操作前)
   // 改用 App 內密碼對話框，驗證失敗時對話框會保持開啟讓使用者重試。
   const requestAdminToken = useCallback(
-    async (promptMessage = "請輸入管理密碼以繼續"): Promise<boolean> => {
-      if (!adminTokenRef.current) {
-        const ok = await openPassword({
-          message: promptMessage,
-          onSubmit: validateAndApplyToken,
-        });
-        if (!ok) return false;
-      }
-
-      return true;
-    },
+    async (message = "請輸入管理密碼以繼續") =>
+      Boolean(adminTokenRef.current) || openPassword({ message, onSubmit: validateAndApplyToken }),
     [openPassword, validateAndApplyToken],
   );
 
@@ -163,7 +130,7 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
     try { sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY); } catch { /* 儲存不可用 */ }
     return () => {
       validationVersionRef.current += 1;
-      if (adminTimeoutRef.current) window.clearTimeout(adminTimeoutRef.current);
+      window.clearTimeout(adminTimeoutRef.current);
     };
   }, []);
 

@@ -52,7 +52,7 @@ function PasswordForm({ request, closing, maxLength, onClose }: PasswordPromptMo
   return (
     <Dialog closing={closing} busy={submitting} placement="top" labelledBy={titleId} describedBy={descriptionId} onClose={() => onClose(false)}>
       <form className="space-y-5" onSubmit={handleSubmit}>
-        <DialogHeader titleId={titleId} descriptionId={descriptionId} title={request.title}>{request.message}</DialogHeader>
+        <DialogHeader titleId={titleId} descriptionId={descriptionId} title="需要管理密碼">{request.message}</DialogHeader>
         <div className="space-y-2">
           <label htmlFor={inputId} className="block text-sm font-medium text-surface-200">管理密碼</label>
           <div className={`relative ${error ? 'animate-shake' : ''}`}>

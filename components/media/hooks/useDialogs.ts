@@ -1,22 +1,10 @@
 import { useCallback, useState } from 'react';
 
-export type PasswordRequest = {
-  title: string;
-  message: string;
-  onSubmit: (value: string) => Promise<boolean>;
-  resolve: (value: boolean) => void;
-};
-
-export type ConfirmRequest = {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  danger: boolean;
-  resolve: (value: boolean) => void;
-};
-
-type PasswordOptions = { message?: string; onSubmit: (value: string) => Promise<boolean> };
-type ConfirmOptions = { title?: string; message: string; confirmLabel?: string; danger?: boolean };
+type PasswordOptions = { message: string; onSubmit: (value: string) => Promise<boolean> };
+type ConfirmOptions = { title: string; message: string; confirmLabel: string; danger: boolean };
+type Answer = { resolve: (value: boolean) => void };
+export type PasswordRequest = PasswordOptions & Answer;
+export type ConfirmRequest = ConfirmOptions & Answer;
 export type OpenPasswordFn = (opts: PasswordOptions) => Promise<boolean>;
 export type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>;
 
@@ -30,29 +18,12 @@ export function useDialogs() {
   const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
 
   const openPassword = useCallback(
-    (opts: PasswordOptions) =>
-      new Promise<boolean>((resolve) => {
-        setPasswordReq({
-          title: '需要管理密碼',
-          message: opts.message ?? '請輸入管理密碼以繼續',
-          onSubmit: opts.onSubmit,
-          resolve
-        });
-      }),
+    (opts: PasswordOptions) => new Promise<boolean>((resolve) => setPasswordReq({ ...opts, resolve })),
     []
   );
 
   const confirm = useCallback(
-    (opts: ConfirmOptions) =>
-      new Promise<boolean>((resolve) => {
-        setConfirmReq({
-          title: opts.title ?? '請確認',
-          message: opts.message,
-          confirmLabel: opts.confirmLabel ?? '確認',
-          danger: Boolean(opts.danger),
-          resolve
-        });
-      }),
+    (opts: ConfirmOptions) => new Promise<boolean>((resolve) => setConfirmReq({ ...opts, resolve })),
     []
   );
 
