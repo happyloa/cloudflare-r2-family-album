@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { UPLOAD_INPUT_ACCEPT } from '@/lib/upload/constants';
 
@@ -92,7 +92,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     loadingMore,
     loadMore,
     filteredFiles,
-    filterVisible,
     searchEnabled
   } = useMediaData({ pushMessage, initialPrefix });
 
@@ -196,7 +195,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     ? [{ label: ROOT_LABEL, key: '' }, ...getPathTrail(currentPrefix).slice(0, -1).map((crumb) => ({ key: crumb.key, label: parseFolderName(crumb.label).title }))]
     : []), [currentPrefix]);
   const heading = currentPrefix ? parseFolderName(getBaseName(currentPrefix)) : { title: ALBUM_NAME, date: null };
-  const parentPrefix = currentPrefix ? getParentPath(currentPrefix) : null;
 
   // 頁首光暈：圖片載入後取樣，換資料夾就重來。根目錄的照片彼此無關，不加光暈。
   const [ambient, setAmbient] = useState<{ prefix: string; image: string | null }>({ prefix: '', image: null });
@@ -221,23 +219,14 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   // 開啟移動目的地選擇器（單一或批次共用）
   const openMove = async (items: MediaTarget[]) => {
-    if (items.length === 0) return;
-    const allowed = await requestAdminToken('請輸入管理密碼以移動項目');
-    if (!allowed) return;
-    setMoveItems(items);
+    if (items.length && await requestAdminToken('請輸入管理密碼以移動項目')) setMoveItems(items);
   };
 
   const handleMoveConfirm = async (targetPrefix: string) => {
-    const items = moveItems ?? [];
-    if (items.length === 0) {
-      setMoveItems(null);
-      return;
-    }
-
     // 部分批次失敗時，已移走的項目要從對話框拿掉，重試才不會因來源不存在而失敗
     const onCompleted = (moved: { key: string }[]) =>
       setMoveItems((current) => current?.filter((item) => !moved.some((done) => done.key === item.key)) ?? null);
-    if (await handleMove(items, targetPrefix, onCompleted)) {
+    if (await handleMove(moveItems ?? [], targetPrefix, onCompleted)) {
       selection.clear();
       setMoveItems(null);
     }
@@ -295,18 +284,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // 對話框或選單已經用掉這次 Esc，不要連選取也一起清除。
-      if (event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (anyModalOpen || !isAdmin) return;
+      if (event.defaultPrevented || anyModalOpen || !isAdmin) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
 
       if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
         if (filteredFolders.length || filteredFiles.length) {
@@ -339,7 +318,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     videoCount ? `${videoCount} 部影片` : ''
   ].filter(Boolean);
   // 只找到相簿時不留一個空的照片區。
-  const showMediaSection = filterVisible && (!hasSearchQuery || filteredFiles.length > 0 || (hasSearchResults && filter !== 'all'));
+  const showMediaSection = files.length > 0 && (!hasSearchQuery || filteredFiles.length > 0 || (hasSearchResults && filter !== 'all'));
   const mediaFilters = (
     <MediaFilters
       filter={filter}
@@ -353,7 +332,18 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     // 焦點一起過去，下一次 Tab 才會從照片開始。
     mediaRef.current?.focus({ preventScroll: true });
   };
-  const finishDrag = () => { internalDragRef.current = false; };
+  const startDrag = (item: MediaTarget, event: DragEvent<HTMLElement>) => {
+    internalDragRef.current = true;
+    handleItemDragStart(item, event);
+  };
+  const endDrag = () => {
+    internalDragRef.current = false;
+    handleItemDragEnd();
+  };
+  const dropInto = (targetPrefix: string) => {
+    internalDragRef.current = false;
+    void moveDraggedItemTo(targetPrefix);
+  };
   const pickUpload = () => uploadInputRef.current?.click();
 
   return (
@@ -407,10 +397,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         <DropStrip
           parentLabel={crumbs.at(-1)?.label ?? null}
           folders={filteredFolders.filter((folder) => folder.key !== draggingKey)}
-          onDrop={(key) => {
-            finishDrag();
-            void moveDraggedItemTo(key ?? parentPrefix ?? '');
-          }}
+          onDrop={(key) => dropInto(key ?? getParentPath(currentPrefix))}
         />
       ) : null}
 
@@ -424,7 +411,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 {text}
               </span>
             ))}
-            {folders.length > 0 && files.length > 0 && showMediaSection ? (
+            {folders.length > 0 && showMediaSection ? (
               <button type="button" className="link-btn -my-2.5 min-h-11" onClick={showMedia}>
                 看照片
               </button>
@@ -453,7 +440,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
               {searchEnabled ? (
                 <div className="space-y-3">
                   <MediaControls
-                    searchEnabled={searchEnabled}
                     searchQuery={searchQuery}
                     onSearchChange={setSearchQuery}
                     sortKey={sortKey}
@@ -491,18 +477,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 searching={hasSearchQuery}
                 oldestFirst={oldestFirst}
                 isDragging={isAdmin && draggingKey !== null}
-                onDropItem={(targetKey) => {
-                  finishDrag();
-                  void moveDraggedItemTo(targetKey);
-                }}
-                onItemDragStart={(folderKey, event) => {
-                  internalDragRef.current = true;
-                  handleItemDragStart({ key: folderKey, isFolder: true }, event);
-                }}
-                onItemDragEnd={() => {
-                  finishDrag();
-                  handleItemDragEnd();
-                }}
+                onDropItem={dropInto}
+                onItemDragStart={(folderKey, event) => startDrag({ key: folderKey, isFolder: true }, event)}
+                onItemDragEnd={endDrag}
                 isSelected={selection.isSelected}
                 selectionMode={selection.selectionMode}
                 onItemClick={selection.handleClick}
@@ -513,8 +490,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
               {showMediaSection ? (
                 <div ref={mediaRef} tabIndex={-1} className="scroll-mt-16 outline-none">
                   <MediaSection
-                    allFilesCount={files.length}
-                    showSearchEmpty={hasSearchResults}
                     files={filteredFiles}
                     hasMore={hasMore}
                     onSelect={openPreview}
@@ -530,14 +505,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                     onContextMenu={openMenu}
                     ambientKey={ambientKey}
                     onAmbientImage={handleAmbientImage}
-                    onDragStart={(file, event) => {
-                      internalDragRef.current = true;
-                      handleItemDragStart({ key: file.key, isFolder: false }, event);
-                    }}
-                    onDragEnd={() => {
-                      finishDrag();
-                      handleItemDragEnd();
-                    }}
+                    onDragStart={(file, event) => startDrag({ key: file.key, isFolder: false }, event)}
+                    onDragEnd={endDrag}
                   />
                 </div>
               ) : null}
@@ -582,8 +551,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         open={newFolderOpen}
         onCancel={() => setNewFolderOpen(false)}
         onConfirm={async (name) => {
-          const ok = await handleCreateFolder(name);
-          if (ok) setNewFolderOpen(false);
+          if (await handleCreateFolder(name)) setNewFolderOpen(false);
         }}
       />
 

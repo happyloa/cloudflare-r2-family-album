@@ -1,7 +1,6 @@
 import {
   type AllowedMediaMime,
   getSizeLimitByMime,
-  isAllowedMediaMime,
   type UploadLimits,
 } from './constants';
 
@@ -22,7 +21,6 @@ function startsWith(bytes: Uint8Array, signature: number[]) {
 }
 
 function readAscii(bytes: Uint8Array, start: number, length: number) {
-  if (bytes.length < start + length) return '';
   return String.fromCharCode(...bytes.slice(start, start + length));
 }
 
@@ -57,14 +55,12 @@ export async function validateMediaFile(
   limits: UploadLimits,
 ): Promise<ValidationResult> {
   const declaredType = file.type.toLowerCase();
-  if (!isAllowedMediaMime(declaredType)) {
+  const sizeLimit = getSizeLimitByMime(declaredType, limits);
+  if (sizeLimit === null) {
     return { ok: false, reason: '僅接受 JPEG、PNG、WebP、GIF、AVIF、HEIC、MP4、WebM 或 MOV 檔案' };
   }
-
-  const sizeLimit = getSizeLimitByMime(declaredType, limits);
-  if (sizeLimit === null || file.size > sizeLimit) {
-    const readableLimit = `${Math.round((sizeLimit ?? 0) / 1024 / 1024)} MB`;
-    return { ok: false, reason: `檔案大小上限 ${readableLimit}` };
+  if (file.size > sizeLimit) {
+    return { ok: false, reason: `檔案大小上限 ${Math.round(sizeLimit / 1024 / 1024)} MB` };
   }
 
   let signature: Uint8Array;

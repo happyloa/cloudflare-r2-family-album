@@ -3,10 +3,11 @@
 import { type CSSProperties, type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { formatFolderDate, parseFolderName } from '@/lib/folder-name';
+import { CardControls } from './CardControls';
 import { type FolderCover, loadFolderCover, onFolderCoverForgotten } from './folderCovers';
 import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
-import { CheckIcon, ChevronDownIcon, FilmIcon, MoreIcon } from './icons';
+import { ChevronDownIcon, FilmIcon } from './icons';
 import { FolderItem } from './types';
 
 // 記住各年份分組的收合狀態（跨重新整理/導覽）
@@ -48,7 +49,7 @@ function AlbumCover({ prefix, title }: { prefix: string; title: string }) {
 
   useEffect(() => {
     const element = ref.current;
-    if (!element || typeof IntersectionObserver === 'undefined') return;
+    if (!element) return;
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       setNear(true);
@@ -122,7 +123,6 @@ export function FolderGrid({
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
-    if (typeof window === 'undefined') return {};
     try {
       return JSON.parse(window.localStorage.getItem(GROUP_STORAGE_KEY) ?? '{}') ?? {};
     } catch {
@@ -164,11 +164,7 @@ export function FolderGrid({
         data-drop={dropTarget === folder.key || undefined}
         draggable={isAdmin}
         {...interactions.card}
-        onDragStart={(event) => {
-          if (!isAdmin) return;
-          event.stopPropagation();
-          onItemDragStart?.(folder.key, event);
-        }}
+        onDragStart={(event) => { if (isAdmin) onItemDragStart?.(folder.key, event); }}
         onDragEnd={() => onItemDragEnd?.()}
         onDragOver={(event) => {
           if (!isDragging) return;
@@ -211,33 +207,14 @@ export function FolderGrid({
         </button>
 
         {isAdmin ? (
-          <>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleSelect(id);
-              }}
-              onTouchStart={(event) => event.stopPropagation()}
-              className="tile-control tile-check mt-2.5"
-              aria-label={`${selected ? '取消選取' : '選取'} ${name}`}
-              aria-pressed={selected}
-            >
-              <CheckIcon key={String(selected)} className="size-4" />
-            </button>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onContextMenu(event, { key: folder.key, isFolder: true });
-              }}
-              onTouchStart={(event) => event.stopPropagation()}
-              className="tile-control tile-more mt-2.5"
-              aria-label={`更多操作 ${name}`}
-            >
-              <MoreIcon />
-            </button>
-          </>
+          <CardControls
+            target={{ key: folder.key, isFolder: true }}
+            name={name}
+            selected={selected}
+            className="mt-2.5"
+            onToggleSelect={onToggleSelect}
+            onContextMenu={onContextMenu}
+          />
         ) : null}
       </article>
     );
@@ -252,7 +229,7 @@ export function FolderGrid({
           // 欄數不足一列的年份只佔自己需要的寬度，幾個小年份可以並排，不留一大塊空白。
           const spans = Object.fromEntries(COLUMN_STEPS.map((columns) => [
             `--span-${columns}`,
-            index === 0 && folderGroups.length > 1 ? Math.max(Math.min(groupFolders.length, columns), Math.min(2, columns)) : Math.min(Math.max(groupFolders.length, 1), columns)
+            Math.max(Math.min(groupFolders.length, columns), index === 0 && folderGroups.length > 1 ? 2 : 1)
           ]));
           return (
             <div key={year} className="album-group" style={spans as CSSProperties}>

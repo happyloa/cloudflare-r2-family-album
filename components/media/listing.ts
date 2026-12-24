@@ -28,3 +28,9 @@ export async function fetchListingPage({ prefix, cursor, limit, controller }: {
     window.clearTimeout(timeoutId);
   }
 }
+
+/** 接上下一頁。分頁之間可能重複列出同一個項目，留先讀到的那一筆。 */
+export function mergeItemsByKey<T extends { key: string }>(current: T[], incoming: T[]) {
+  const seen = new Set(current.map((item) => item.key));
+  return [...current, ...incoming.filter((item) => !seen.has(item.key))];
+}

@@ -22,7 +22,6 @@ const ALLOWED_MEDIA_MIME_TYPES = [
 ] as const;
 
 export type AllowedMediaMime = (typeof ALLOWED_MEDIA_MIME_TYPES)[number];
-type MediaKind = 'image' | 'video';
 
 export type UploadLimits = {
   maxFileCount: number;
@@ -49,17 +48,11 @@ export function isAllowedMediaMime(value: string | undefined): value is AllowedM
   );
 }
 
-function getMediaKind(value: AllowedMediaMime): MediaKind {
-  return value.startsWith('video/') ? 'video' : 'image';
-}
-
 export function getSizeLimitByMime(
   value: string | undefined,
-  limits: UploadLimits = DEFAULT_UPLOAD_LIMITS,
+  limits: UploadLimits,
 ) {
   if (!isAllowedMediaMime(value)) return null;
-  const limitMB = getMediaKind(value) === 'image'
-    ? limits.maxImageSizeMB
-    : limits.maxVideoSizeMB;
+  const limitMB = value.startsWith('video/') ? limits.maxVideoSizeMB : limits.maxImageSizeMB;
   return limitMB * 1024 * 1024;
 }

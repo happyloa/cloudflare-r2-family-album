@@ -5,23 +5,10 @@ import { timingSafeEqual as compareBuffers } from 'node:crypto';
 // ── 設定常數 ──
 
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 分鐘
-const RATE_LIMIT_KEY_PREFIX = "admin-failure";
-
 const DEFAULT_MAX_FAILURES = 5;
-const processEnv = typeof process !== "undefined" ? process.env : undefined;
-
-function readPositiveInt(name: string, fallback: number) {
-  const raw = processEnv?.[name];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (Number.isNaN(parsed) || parsed <= 0) return fallback;
-  return parsed;
-}
-
-const MAX_FAILURES = readPositiveInt(
-  "ADMIN_RATE_LIMIT_MAX_FAILURES",
-  DEFAULT_MAX_FAILURES,
-);
+// 沒設定、不是數字或小於 1 時用預設值。
+const configuredMaxFailures = Number.parseInt(process.env.ADMIN_RATE_LIMIT_MAX_FAILURES ?? "", 10);
+const MAX_FAILURES = configuredMaxFailures > 0 ? configuredMaxFailures : DEFAULT_MAX_FAILURES;
 
 // ── 記憶體速率限制 ──
 
@@ -55,18 +42,12 @@ function isTrackingFull(key: string): boolean {
 function increment(key: string): number {
   const now = Date.now();
   if (now - lastCleanupAt > 30000 || store.size >= MAX_TRACKED_IPS) pruneExpired(now);
-  const entry = store.get(key);
-  if (!entry || now > entry.expiresAt) {
-    if (store.size >= MAX_TRACKED_IPS) return MAX_FAILURES;
-    store.set(key, {
-      count: 1,
-      expiresAt: now + RATE_LIMIT_WINDOW_MS,
-    });
-    return 1;
-  }
-  const next = entry.count + 1;
-  store.set(key, { count: next, expiresAt: entry.expiresAt });
-  return next;
+  let entry = store.get(key);
+  // 新來源一定還有空位：requireAdmin 在這之前已用 isTrackingFull 擋下。
+  if (!entry || now > entry.expiresAt) entry = { count: 0, expiresAt: now + RATE_LIMIT_WINDOW_MS };
+  entry.count += 1;
+  store.set(key, entry);
+  return entry.count;
 }
 
 // ── 常數時間字串比對 ──
@@ -103,6 +84,14 @@ function getClientIp(request: Request): string {
   return "unknown";
 }
 
+function tooManyFailures() {
+  const retryAfterMinutes = Math.ceil(RATE_LIMIT_WINDOW_MS / 60000);
+  return NextResponse.json(
+    { error: `因密碼輸入不正確，請於 ${retryAfterMinutes} 分鐘後再試。`, retryAfterMinutes },
+    { status: 429 },
+  );
+}
+
 // ── 主要匯出 ──
 
 /**
@@ -113,9 +102,7 @@ export async function requireAdmin(
   request: Request,
   preview = false,
 ): Promise<NextResponse | null> {
-  const ip = getClientIp(request);
-  const key = `${RATE_LIMIT_KEY_PREFIX}:${ip}`;
-  const retryMinutes = Math.ceil(RATE_LIMIT_WINDOW_MS / 60000);
+  const key = getClientIp(request);
 
   const adminToken = process.env.ADMIN_ACCESS_TOKEN;
   if (!adminToken) {
@@ -142,31 +129,14 @@ export async function requireAdmin(
   }
 
   // 速率限制只管猜密碼。放在 session 驗證之後，同一網路有人打錯密碼時，已登入的家人仍能繼續操作。
-  if (getCount(key) >= MAX_FAILURES || isTrackingFull(key)) {
-    return NextResponse.json(
-      {
-        error: `因密碼輸入不正確，請於 ${retryMinutes} 分鐘後再試。`,
-        retryAfterMinutes: retryMinutes,
-      },
-      { status: 429 },
-    );
-  }
+  if (getCount(key) >= MAX_FAILURES || isTrackingFull(key)) return tooManyFailures();
 
   // 密碼驗證
   if (!providedToken || !timingSafeEqual(providedToken, adminToken)) {
     const failures = increment(key);
-    if (failures >= MAX_FAILURES) {
-      return NextResponse.json(
-        {
-          error: `因密碼輸入不正確，請於 ${retryMinutes} 分鐘後再試。`,
-          retryAfterMinutes: retryMinutes,
-        },
-        { status: 429 },
-      );
-    }
-    const remainingAttempts = Math.max(MAX_FAILURES - failures, 0);
+    if (failures >= MAX_FAILURES) return tooManyFailures();
     return NextResponse.json(
-      { error: "Unauthorized", remainingAttempts },
+      { error: "Unauthorized", remainingAttempts: MAX_FAILURES - failures },
       { status: 401 },
     );
   }

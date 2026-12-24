@@ -13,21 +13,18 @@ export function prefersReducedMotion() {
 const MAX_NAMED_TILES = 60;
 
 function visibleTiles() {
-  const tiles: HTMLElement[] = [];
-  for (const tile of document.querySelectorAll<HTMLElement>('[data-tile]')) {
+  return [...document.querySelectorAll<HTMLElement>('[data-tile]')].filter((tile) => {
     const box = tile.getBoundingClientRect();
-    if (box.bottom > 0 && box.top < window.innerHeight) tiles.push(tile);
-    if (tiles.length === MAX_NAMED_TILES) break;
-  }
-  return tiles;
+    return box.bottom > 0 && box.top < window.innerHeight;
+  }).slice(0, MAX_NAMED_TILES);
 }
 
 let activeTransition: ViewTransition | null = null;
-let namedTiles = new Map<HTMLElement, string>();
+let namedTiles = new Set<HTMLElement>();
 
 function clearTileNames() {
-  namedTiles.forEach((name, tile) => { if (tile.style.viewTransitionName === name) tile.style.viewTransitionName = ''; });
-  namedTiles = new Map();
+  namedTiles.forEach((tile) => { tile.style.viewTransitionName = ''; });
+  namedTiles = new Set();
   document.documentElement.removeAttribute('data-tile-transition');
 }
 
@@ -48,9 +45,8 @@ export function withTileTransition(update: () => void) {
   const nameVisibleTiles = () => {
     for (const tile of visibleTiles()) {
       if (names.has(tile)) continue;
-      const name = `tile-${names.size}`;
-      names.set(tile, name);
-      tile.style.viewTransitionName = name;
+      tile.style.viewTransitionName = `tile-${names.size}`;
+      names.add(tile);
     }
   };
 

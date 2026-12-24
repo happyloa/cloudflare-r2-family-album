@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { parseFolderName } from '@/lib/folder-name';
 import { getMediaName } from '@/lib/media-name';
 import { sanitizePath } from '@/lib/path';
-import { fetchListingPage, ListingHttpError } from '../listing';
+import { fetchListingPage, ListingHttpError, mergeItemsByKey } from '../listing';
 import { PREVIEW_ENTRY_KEY } from './useMediaPreview';
 import { FolderItem, MediaFile, MediaTarget, MessageTone } from '../types';
 
@@ -16,20 +16,6 @@ export type SortDir = 'asc' | 'desc';
 const PAGE_SIZE = 200;
 // 排序時每次比較都呼叫 localeCompare(…, 'zh-Hant', …) 會重建 Collator，共用一個就好。
 const nameCollator = new Intl.Collator('zh-Hant', { numeric: true });
-
-function mergeItemsByKey<T extends { key: string }>(current: T[], incoming: T[]) {
-  const seen = new Set(current.map((item) => item.key));
-  const merged = [...current];
-
-  for (const item of incoming) {
-    if (!seen.has(item.key)) {
-      seen.add(item.key);
-      merged.push(item);
-    }
-  }
-
-  return merged;
-}
 
 function prependOrReplaceItems<T extends { key: string }>(current: T[], incoming: T[]) {
   if (incoming.length === 0) return current;
@@ -45,13 +31,7 @@ function describeListingError(error: unknown) {
   return '載入媒體時發生錯誤，請稍後再試。';
 }
 
-function getFolderFromUrl() {
-  if (typeof window === 'undefined') return '';
-  return new URL(window.location.href).searchParams.get('folder') ?? '';
-}
-
 function syncFolderInUrl(prefix: string) {
-  if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (prefix) url.searchParams.set('folder', prefix); else url.searchParams.delete('folder');
   // 沿用框架寫在 state 裡的資料，但資料夾的紀錄不能帶著預覽的標記。
@@ -111,10 +91,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPrefix, setCurrentPrefixState] = useState(() => sanitizePath(initialPrefix));
-  // 讀 ref 而非閉包裡的 currentPrefix，讓這個函式維持穩定的參照（不需要隨 currentPrefix
-  // 變動而重建）。loadMedia 內部呼叫的正是這個穩定版本，才不會因為自己的 useCallback
-  // 依賴只有 [pushMessage] 而永遠鎖死在掛載當下的舊 currentPrefix，導致每次背景對帳
-  // 都誤判「prefix 有變」而重複 push 瀏覽器歷史紀錄。
+  // 讀 ref 而非閉包裡的 currentPrefix，讓這個函式維持穩定的參照。
   const setCurrentPrefix = useCallback((prefix: string) => {
     const safePrefix = sanitizePath(prefix);
     const previousPrefix = currentPrefixRef.current;
@@ -152,10 +129,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   // 清單還沒讀完就離開時，畫面還沒捲回去，要記的是原本要回去的位置。
   const rememberView = (prefix: string) => viewsRef.current.set(prefix, { scrollY: pendingScrollRef.current ?? window.scrollY, ...viewStateRef.current });
   const nextCursorRef = useRef<string | null>(null);
-  const requestSequenceRef = useRef(0);
+  // 進行中的請求，沒有時為 null。換成別的 controller，就代表自己已經被新的請求取代。
   const requestControllerRef = useRef<AbortController | null>(null);
-  const loadingRef = useRef(false);
-  const loadingMoreRef = useRef(false);
 
   // 載入整個資料夾的清單。silent=true 時不顯示骨架，用於樂觀更新後的背景對帳。
   // 中途失敗時，一般載入保留已讀到的分頁，由「載入更多」接續；背景對帳則維持原畫面。
@@ -168,13 +143,11 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       const isNavigation = !options.silent && prefix !== loadedPrefixRef.current;
       const remembered = isNavigation ? listingsRef.current.get(prefix) : undefined;
       const inBackground = options.silent || remembered !== undefined;
-      const requestSequence = requestSequenceRef.current + 1;
-      requestSequenceRef.current = requestSequence;
       requestControllerRef.current?.abort();
-      loadingMoreRef.current = false;
+      const controller = new AbortController();
+      requestControllerRef.current = controller;
       loadedPrefixRef.current = prefix;
       setLoadingMore(false);
-      loadingRef.current = true;
       if (!options.silent) {
         setLoadError(null);
         if (isNavigation) {
@@ -190,13 +163,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
         setLoading(!remembered);
       }
 
-      const controller = new AbortController();
-      requestControllerRef.current = controller;
-      const isStale = () => requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current;
-
       let mergedFiles: MediaFile[] = [];
       let mergedFolders: FolderItem[] = [];
-      let resolvedPrefix: string | null = null;
       let cursor: string | null = null;
       let failure: unknown = null;
 
@@ -205,24 +173,21 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
           const data = await fetchListingPage({ prefix, cursor, limit: PAGE_SIZE, controller });
           // 使用者可能已經切換到別的資料夾，過期的回應（尤其是背景對帳）不套用，
           // 避免畫面被拉回已經離開的舊資料夾。
-          if (isStale()) return;
-          resolvedPrefix = data.prefix;
+          if (requestControllerRef.current !== controller || prefix !== currentPrefixRef.current) break;
           mergedFiles = mergeItemsByKey(mergedFiles, data.files);
           mergedFolders = mergeItemsByKey(mergedFolders, data.folders);
           cursor = data.nextCursor ?? null;
         } while (cursor);
       } catch (error) {
         failure = error;
-      } finally {
-        // The prefix can change before its replacement request starts. The
-        // latest request still owns the loading flag and must release it.
-        if (requestSequence === requestSequenceRef.current) {
-          requestControllerRef.current = null;
-          loadingRef.current = false;
-          setLoading(false);
-        }
       }
-      if (isStale()) return;
+
+      if (requestControllerRef.current !== controller) return;
+      // The prefix can change before its replacement request starts. The
+      // latest request still owns the loading flag and must release it.
+      requestControllerRef.current = null;
+      setLoading(false);
+      if (prefix !== currentPrefixRef.current) return;
 
       if (failure && inBackground) {
         // 背景對帳失敗不蓋掉畫面，但留下紀錄方便日後排查「畫面跟 R2 對不上」的回報。
@@ -232,7 +197,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       }
       if (failure) {
         pushMessage(describeListingError(failure), 'error');
-        if (resolvedPrefix === null) {
+        // 沒有游標代表連第一頁都沒讀到。
+        if (cursor === null) {
           setLoadError('無法載入這個資料夾，請檢查連線後再試一次。');
           return;
         }
@@ -242,13 +208,9 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       setFolders(mergedFolders);
       setLoadError(null);
       if (failure) listingsRef.current.delete(prefix);
-      else listingsRef.current.set(resolvedPrefix ?? prefix, { files: mergedFiles, folders: mergedFolders });
+      else listingsRef.current.set(prefix, { files: mergedFiles, folders: mergedFolders });
       nextCursorRef.current = cursor;
       setNextCursor(cursor);
-      if (resolvedPrefix !== null) {
-        loadedPrefixRef.current = resolvedPrefix;
-        setCurrentPrefix(resolvedPrefix);
-      }
     },
     [pushMessage]
   );
@@ -256,7 +218,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   // A prefix change always restarts from the first server page.
   useEffect(() => {
     const handlePopState = () => {
-      const prefix = sanitizePath(getFolderFromUrl());
+      const prefix = sanitizePath(new URL(window.location.href).searchParams.get('folder') ?? '');
       // 開關預覽也會觸發 popstate，但沒有換資料夾。
       if (prefix === currentPrefixRef.current) return;
       rememberView(currentPrefixRef.current);
@@ -292,7 +254,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
 
   useEffect(() => {
     return () => {
-      requestSequenceRef.current += 1;
       requestControllerRef.current?.abort();
       requestControllerRef.current = null;
     };
@@ -319,12 +280,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       prefix?: string;
     }) => {
       if (prefix !== undefined && sanitizePath(prefix) !== currentPrefixRef.current) return;
-      if (incomingFiles.length) {
-        setFiles((current) => prependOrReplaceItems(current, incomingFiles));
-      }
-      if (incomingFolders.length) {
-        setFolders((current) => prependOrReplaceItems(current, incomingFolders));
-      }
+      setFiles((current) => prependOrReplaceItems(current, incomingFiles));
+      setFolders((current) => prependOrReplaceItems(current, incomingFolders));
     },
     []
   );
@@ -336,33 +293,26 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   // 還沒讀到清單時也是空的，這時不能把返回時接續的搜尋與篩選清掉。
   const settled = !loading && !loadError;
 
-  // 若目前過濾選項隱藏，自動重設為 "all"
+  // 沒有東西可以篩選或搜尋時，清掉留著的條件。
+  // 已經是預設值就不要再設：返回上層時，同一輪 effect 可能剛接回上層的搜尋與篩選，會被蓋掉。
   useEffect(() => {
-    if (settled && !filterVisible && filter !== 'all') {
-      setFilter('all');
-    }
-  }, [settled, filterVisible, filter]);
-
-  // 若搜尋功能停用，清空搜尋字串
-  useEffect(() => {
-    if (settled && !searchEnabled && searchQuery) {
-      setSearchQuery('');
-    }
-  }, [settled, searchEnabled, searchQuery]);
+    if (!settled) return;
+    if (!filterVisible && filter !== 'all') setFilter('all');
+    if (!searchEnabled && searchQuery) setSearchQuery('');
+  }, [settled, filterVisible, filter, searchEnabled, searchQuery]);
 
   const fileName = (file: MediaFile) => getMediaName(file.key);
 
   // 計算過濾與搜尋後的檔案列表
   const filteredFiles = useMemo(() => {
-    const byType = filterVisible && filter !== 'all' ? files.filter((file) => file.type === filter) : files;
-    if (!searchEnabled || !normalizedQuery) return byType;
-    return byType.filter((file) => fileName(file).toLowerCase().includes(normalizedQuery));
-  }, [files, filter, filterVisible, searchEnabled, normalizedQuery]);
+    const byType = filter === 'all' ? files : files.filter((file) => file.type === filter);
+    return normalizedQuery ? byType.filter((file) => fileName(file).toLowerCase().includes(normalizedQuery)) : byType;
+  }, [files, filter, normalizedQuery]);
 
   // 套用排序
   const sortedFiles = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
-    const sorted = [...filteredFiles].sort((a, b) => {
+    return [...filteredFiles].sort((a, b) => {
       if (sortKey === 'size') {
         return ((a.size ?? 0) - (b.size ?? 0)) * dir;
       }
@@ -373,7 +323,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       }
       return nameCollator.compare(fileName(a), fileName(b)) * dir;
     });
-    return sorted;
   }, [filteredFiles, sortKey, sortDir]);
 
   const sortedFolders = useMemo(() => sortFolders(folders, sortKey, sortDir), [folders, sortKey, sortDir]);
@@ -393,18 +342,14 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       cursor === null ||
       prefix === null ||
       prefix !== currentPrefixRef.current ||
-      loadingRef.current ||
-      loadingMoreRef.current
+      requestControllerRef.current
     ) {
       return;
     }
 
-    const requestSequence = requestSequenceRef.current + 1;
-    requestSequenceRef.current = requestSequence;
     const controller = new AbortController();
     requestControllerRef.current = controller;
-    const isStale = () => requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current;
-    loadingMoreRef.current = true;
+    const isStale = () => requestControllerRef.current !== controller || prefix !== currentPrefixRef.current;
     setLoadingMore(true);
 
     try {
@@ -423,7 +368,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     } finally {
       if (!isStale()) {
         requestControllerRef.current = null;
-        loadingMoreRef.current = false;
         setLoadingMore(false);
       }
     }
@@ -453,7 +397,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     hasMore,
     loadMore,
     filteredFiles: sortedFiles,
-    filterVisible,
     searchEnabled
   };
 }

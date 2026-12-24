@@ -12,3 +12,4 @@ export {
   batchDelete,
   batchMove,
 } from "./mutations";
+export type { UploadFailure } from "./mutations";

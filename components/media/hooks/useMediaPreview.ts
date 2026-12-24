@@ -59,11 +59,9 @@ export function useMediaPreview() {
     };
     // 返回或前進都關閉預覽，切換資料夾後不會停在上一個資料夾的媒體。
     const handlePopState = (event: PopStateEvent) => {
-      const closedByBrowser = hasHistoryEntryRef.current;
+      if (hasHistoryEntryRef.current) setPreview({ ...CLOSED, instant: Boolean((event as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) });
       hasHistoryEntryRef.current = false;
       leavingSinceRef.current = 0;
-      if (closedByBrowser) setPreview({ ...CLOSED, instant: Boolean((event as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) });
-      else setPreview((previous) => (previous.media ? CLOSED : previous));
       leaveClosedPreviewEntry();
       if (leavingSinceRef.current) return;
 

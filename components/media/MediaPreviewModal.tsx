@@ -14,9 +14,9 @@ import { MediaFile } from './types';
 
 type PreviewProps = {
   media: MediaFile | null;
-  allFiles?: MediaFile[];
+  allFiles: MediaFile[];
   onClose: () => void;
-  triggerElement?: HTMLElement | null;
+  triggerElement: HTMLElement | null;
   /** 不播關閉動畫，直接消失。 */
   instantClose?: boolean;
   zIndex?: number;
@@ -29,10 +29,10 @@ const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math
 
 const isOnScreen = (box: DOMRect) => box.width > 0 && box.bottom > 56 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
 
-export function MediaPreviewModal({ media, allFiles = [], instantClose = false, ...props }: PreviewProps) {
-  const { shown, closing, round } = usePresence(media, instantClose ? 0 : 250);
+export function MediaPreviewModal({ media, ...props }: PreviewProps) {
+  const { shown, closing, round } = usePresence(media, props.instantClose ? 0 : 250);
   if (!shown) return null;
-  return createPortal(<Lightbox key={`${round}:${shown.key}`} initial={shown} files={allFiles} closing={closing} instantClose={instantClose} {...props} />, document.body);
+  return createPortal(<Lightbox key={`${round}:${shown.key}`} initial={shown} closing={closing} {...props} />, document.body);
 }
 
 /** 縮圖方框與預覽圖片之間的變形：等比縮放再裁切，過程中照片不會被壓扁。 */
@@ -121,8 +121,6 @@ function Slide({ file, offset, placeholder, initialRatio, zoomed, onFailedChange
             playsInline
             // 省流量或禁止自動播放時只會載入中繼資料，也要顯示控制列才能按播放。
             onLoadedMetadata={() => setLoaded(true)}
-            onCanPlay={() => setLoaded(true)}
-            onLoadedData={() => setLoaded(true)}
             onError={() => setFailed(true)}
           />
         ) : (
@@ -173,9 +171,8 @@ function SaveAction({ file, name }: { file: MediaFile; name: string }) {
   );
 }
 
-function Lightbox({ initial, files, closing, instantClose, onClose, triggerElement, zIndex = 50 }: Omit<PreviewProps, 'media' | 'allFiles'> & {
+function Lightbox({ initial, allFiles: files, closing, instantClose, onClose, triggerElement, zIndex = 50 }: Omit<PreviewProps, 'media'> & {
   initial: MediaFile;
-  files: MediaFile[];
   closing: boolean;
 }) {
   const [current, setCurrent] = useState(initial);
@@ -200,7 +197,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
   const dialogRef = useFocusTrap<HTMLDivElement>(!closing, {
     onEscape: () => { if (zoomed) gestures.resetZoom(); else onClose(); },
     initialFocus: closeButtonRef,
-    returnFocus: () => findTile(currentRef.current.key) ?? triggerElement ?? null
+    returnFocus: () => findTile(currentRef.current.key) ?? triggerElement
   });
 
   const index = useMemo(() => files.findIndex((file) => file.key === current.key), [files, current.key]);
@@ -317,7 +314,6 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
     uploaded && !Number.isNaN(uploaded.getTime()) ? `上傳於 ${uploaded.getFullYear()}/${uploaded.getMonth() + 1}/${uploaded.getDate()}` : '',
     current.size ? formatSize(current.size) : ''
   ].filter(Boolean).join(' · ');
-  const slides = ([[previous, -1], [current, 0], [next, 1]] as const).filter((slide): slide is readonly [MediaFile, -1 | 0 | 1] => Boolean(slide[0]));
 
   const handleStageClick = (event: MouseEvent<HTMLElement>) => {
     // detail > 1 是連點的第二下：連點縮圖打開預覽時，這一下會落在剛出現的預覽上。
@@ -340,7 +336,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
       <div ref={backdropRef} className="lightbox-backdrop" />
       <div ref={stageRef} role="presentation" className="lightbox-stage" onClick={handleStageClick}>
         <div ref={trackRef} className="lightbox-track">
-          {slides.map(([file, offset]) => (
+          {([[previous, -1], [current, 0], [next, 1]] as const).map(([file, offset]) => file && (
             <Slide
               key={file.key}
               file={file}

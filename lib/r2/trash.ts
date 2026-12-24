@@ -1,7 +1,7 @@
 import { recordBytes } from '../album-context';
 import {
   type MediaFile, R2ActionError,
-  copyObjectWithinBucket, deleteObjects, encodeKeyForUrl, inferType,
+  copyObjectWithinBucket, deleteObjects, describeMedia, encodeKeyForUrl, inferType,
   getBucket, thumbnailKey, listPage, listPageForClient, objectExists, prefixHasObjects,
 } from './core';
 import { hasPeriodOnlyPathSegment, getDepth, normalizePath } from '../path';
@@ -67,7 +67,7 @@ export async function restoreTrashFile(key: string, now = Date.now()) {
   // R2 的目的地條件在提交時檢查，避免同時還原覆寫另一個檔案。
   await copyObjectWithinBucket(key, record.originalKey);
   await deleteObjects([key]);
-  return { key: record.originalKey, url: encodeKeyForUrl(record.originalKey), type: inferType(record.originalKey) } satisfies MediaFile;
+  return describeMedia(record.originalKey, false);
 }
 
 export async function permanentlyDeleteTrashFile(key: string) {

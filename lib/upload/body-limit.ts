@@ -20,26 +20,22 @@ export function createLimitedRequest(
   let didExceedLimit = false;
 
   const body = new ReadableStream<Uint8Array>({
+    // pull 丟出的錯誤會讓 stream 進入錯誤狀態，讀取端收到的就是這個錯誤。
     async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (done) {
-          controller.close();
-          return;
-        }
-
-        receivedBytes += value.byteLength;
-        if (receivedBytes > maxBytes) {
-          didExceedLimit = true;
-          await reader.cancel('Request body exceeded upload limit');
-          controller.error(new Error('Request body exceeded upload limit'));
-          return;
-        }
-
-        controller.enqueue(value);
-      } catch (error) {
-        controller.error(error);
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
       }
+
+      receivedBytes += value.byteLength;
+      if (receivedBytes > maxBytes) {
+        didExceedLimit = true;
+        await reader.cancel('Request body exceeded upload limit');
+        throw new Error('Request body exceeded upload limit');
+      }
+
+      controller.enqueue(value);
     },
     async cancel(reason) {
       await reader.cancel(reason);

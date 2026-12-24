@@ -44,9 +44,8 @@ export function MediaFilters({ filter, onFilterChange, compact, onCompactChange 
 
 /** 搜尋與排序，對資料夾和媒體都有作用。 */
 export function MediaControls({
-  searchEnabled, searchQuery, onSearchChange, sortKey, sortDir, onSortKeyChange, onSortDirToggle, children
+  searchQuery, onSearchChange, sortKey, sortDir, onSortKeyChange, onSortDirToggle, children
 }: {
-  searchEnabled: boolean;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   sortKey: SortKey;
@@ -57,7 +56,6 @@ export function MediaControls({
   children?: ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  if (!searchEnabled) return null;
 
   const clear = () => { onSearchChange(''); inputRef.current?.focus(); };
 

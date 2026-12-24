@@ -26,14 +26,11 @@ export function DropHint({ active, targetLabel }: { active: boolean; targetLabel
 
 const PHASE_TEXT = { preparing: '正在準備檔案', uploading: '正在上傳', finishing: '正在存進相簿' } as const;
 
-/** 正在上傳時顯示進度，結束後才列出沒成功的檔案。 */
-function useCardContent(status: UploadStatus | null, issues: UploadIssues) {
-  return useMemo(() => (status || issues.items.length ? { status, issues } : null), [status, issues]);
-}
-
 /** 上傳時不擋住畫面，可以繼續看照片。沒有成功的檔案會列在這裡，看完再關。 */
 export function UploadCard({ status, issues, onDismiss }: { status: UploadStatus | null; issues: UploadIssues; onDismiss: () => void }) {
-  const { shown: view, closing } = usePresence(useCardContent(status, issues));
+  // 正在上傳時顯示進度，結束後才列出沒成功的檔案。
+  const content = useMemo(() => (status || issues.items.length ? { status, issues } : null), [status, issues]);
+  const { shown: view, closing } = usePresence(content);
   if (!view) return null;
   const percent = view.status?.phase === 'finishing' ? 100 : view.status?.progress ?? null;
 

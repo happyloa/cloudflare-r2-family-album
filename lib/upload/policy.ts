@@ -4,10 +4,6 @@ import {
   WORKER_MAX_UPLOAD_SIZE_MB,
 } from './constants';
 
-type UploadEnvironment = Record<string, string | undefined>;
-
-const processEnv = typeof process === 'undefined' ? undefined : process.env;
-
 // 上限以整數 MB 計算；小於 1 的值（例如 0.5）取整後會變成 0，改用預設值。
 function readLimit(value: string | undefined, fallback: number) {
   const parsed = Math.floor(Number(value));
@@ -20,7 +16,7 @@ function readLimit(value: string | undefined, fallback: number) {
  * 避免 Cloudflare runtime variable 與已建置的 client bundle 不一致。
  */
 export function getUploadLimits(
-  env: UploadEnvironment = processEnv ?? {},
+  env: Record<string, string | undefined> = process.env,
 ): UploadLimits {
   return {
     ...DEFAULT_UPLOAD_LIMITS,

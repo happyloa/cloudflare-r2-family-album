@@ -2,15 +2,12 @@
 
 // Stored object keys keep their inner characters; only normalize the boundary.
 // 用掃描而非 /\/+$/：該樣式遇到大量斜線時，比對時間呈平方成長。
-export const trimTrailingSlashes = (value: string) => {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === '/') end--;
-  return value.slice(0, end);
-};
-export const trimSlashes = (value: string) => {
+const trimSlashes = (value: string) => {
   let start = 0;
+  let end = value.length;
   while (value[start] === '/') start++;
-  return trimTrailingSlashes(value.slice(start));
+  while (end > start && value[end - 1] === '/') end--;
+  return value.slice(start, end);
 };
 export const normalizePath = (path: string) => trimSlashes(path).trim();
 

@@ -1,8 +1,7 @@
 'use client';
 
-import type { MediaFile } from '@/lib/r2';
-import { MAX_THUMB_BYTES, type UploadLimits } from '@/lib/upload/constants';
-import { trimSlashes } from '@/lib/path';
+import type { MediaFile, UploadFailure } from '@/lib/r2';
+import { DEFAULT_UPLOAD_LIMITS, MAX_THUMB_BYTES, type UploadLimits } from '@/lib/upload/constants';
 
 /**
  * 上傳相關的前端共用邏輯
@@ -26,30 +25,24 @@ async function encodeCanvas(canvas: HTMLCanvasElement, webpQuality: number, jpeg
   return jpeg?.type === 'image/jpeg' ? jpeg : null;
 }
 
+// 等比縮到邊長上限以內再畫進 canvas，不放大
+function drawScaled(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, image: ImageBitmap, maxEdge: number) {
+  const ratio = Math.min(1, maxEdge / Math.max(image.width, image.height));
+  canvas.width = Math.max(1, Math.round(image.width * ratio));
+  canvas.height = Math.max(1, Math.round(image.height * ratio));
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+}
+
 // 用 canvas 縮小 JPEG 並重新編碼，拍攝資訊也會一併移除
 async function compressImage(file: File): Promise<File> {
   let image: ImageBitmap | undefined;
-  let usedCanvas: HTMLCanvasElement | undefined;
+  const canvas = document.createElement('canvas');
   try {
     // imageOrientation: 'from-image' 確保套用 EXIF 旋轉，避免手機照片被轉向
-    image = await createImageBitmap(file, {
-      imageOrientation: 'from-image',
-    });
-
-    const canvas = document.createElement('canvas');
-    usedCanvas = canvas;
+    image = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const context = canvas.getContext('2d');
     if (!context) throw new Error();
-
-    const maxWidth = 1920;
-    const maxHeight = 1920;
-    const ratio = Math.min(1, maxWidth / image.width, maxHeight / image.height);
-    const targetWidth = Math.max(1, Math.round(image.width * ratio));
-    const targetHeight = Math.max(1, Math.round(image.height * ratio));
-
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-    context.drawImage(image, 0, 0, targetWidth, targetHeight);
+    drawScaled(canvas, context, image, 1920);
 
     const blob = await encodeCanvas(canvas, 0.82, 0.85);
     if (!blob) throw new Error();
@@ -61,15 +54,8 @@ async function compressImage(file: File): Promise<File> {
   } finally {
     image?.close();
     // Safari 對 canvas 總記憶體有上限，用完把尺寸歸零才會立刻釋放。
-    if (usedCanvas) usedCanvas.width = usedCanvas.height = 0;
+    canvas.width = canvas.height = 0;
   }
-}
-
-// 根據媒體型態決定處理方式：圖片壓縮，影片維持原始品質
-async function compressMedia(file: File): Promise<File> {
-  // 只壓縮 JPEG，保留 GIF、WebP、APNG、AVIF 等格式可能包含的動畫。
-  if (file.type.toLowerCase() === 'image/jpeg') return compressImage(file);
-  return file;
 }
 
 // 不重新編碼動畫、影片或 HEIF。對可能保留拍攝資訊的檔案，在上傳前提醒。
@@ -94,10 +80,7 @@ async function makeThumbnail(file: File) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     for (const [edge, quality] of [[480, 0.72], [320, 0.62], [200, 0.52]]) {
-      const ratio = Math.min(1, edge / Math.max(image.width, image.height));
-      canvas.width = Math.max(1, Math.round(image.width * ratio));
-      canvas.height = Math.max(1, Math.round(image.height * ratio));
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      drawScaled(canvas, ctx, image, edge);
       const blob = await encodeCanvas(canvas, quality);
       if (blob && blob.size < file.size && blob.size <= MAX_THUMB_BYTES) {
         thumbnails.set(file, blob);
@@ -120,7 +103,8 @@ export function uploadBytes(file: File) {
 export async function prepareUploadFiles(files: File[]): Promise<File[]> {
   const prepared: File[] = [];
   for (const file of files) {
-    const media = await compressMedia(file);
+    // 只壓縮 JPEG，保留 GIF、WebP、APNG、AVIF 等格式可能包含的動畫；影片維持原始品質。
+    const media = file.type.toLowerCase() === 'image/jpeg' ? await compressImage(file) : file;
     await makeThumbnail(media);
     prepared.push(media);
   }
@@ -149,11 +133,6 @@ export type UploadResult = {
   error?: string;
 };
 
-export type UploadFailure = {
-  name: string;
-  error: string;
-};
-
 function isMediaFile(value: unknown): value is MediaFile {
   if (!value || typeof value !== 'object') return false;
   const media = value as Record<string, unknown>;
@@ -173,12 +152,7 @@ function isUploadFailure(value: unknown): value is UploadFailure {
 function isUploadLimits(value: unknown): value is UploadLimits {
   if (!value || typeof value !== 'object') return false;
   const limits = value as Record<string, unknown>;
-  return (
-    typeof limits.maxFileCount === 'number' &&
-    typeof limits.maxTotalSizeMB === 'number' &&
-    typeof limits.maxImageSizeMB === 'number' &&
-    typeof limits.maxVideoSizeMB === 'number'
-  );
+  return Object.keys(DEFAULT_UPLOAD_LIMITS).every((key) => typeof limits[key] === 'number');
 }
 
 /** 讀取目前 Worker runtime 實際套用的上傳限制，不能從 client bundle 的 process.env 推測。 */
@@ -187,59 +161,44 @@ export async function fetchUploadLimits(adminToken: string, onUnauthorized?: () 
     headers: { 'x-admin-token': adminToken },
     cache: 'no-store',
   });
-  const payload: unknown = await response.json().catch(() => null);
-  const limits = payload && typeof payload === 'object'
-    ? (payload as Record<string, unknown>).limits
-    : null;
+  const payload = await response.json().catch(() => null) as { limits?: unknown } | null;
+  const limits = payload?.limits;
 
+  if (response.status === 401) {
+    onUnauthorized?.();
+    throw new UploadRequestError('管理模式已逾時，請重新輸入密碼後再試一次。');
+  }
   if (!response.ok || !isUploadLimits(limits)) {
-    if (response.status === 401) {
-      onUnauthorized?.();
-      throw new UploadRequestError('管理模式已逾時，請重新輸入密碼後再試一次。');
-    }
     throw new UploadRequestError('無法取得目前上傳限制，請稍後再試。');
   }
   return limits;
 }
 
 function parseUploadResult(request: XMLHttpRequest): UploadResult {
-  const ok = request.status >= 200 && request.status < 300;
-  const fallback: UploadResult = {
-    ok,
-    status: request.status,
-    media: [],
-    failures: [],
-    details: []
-  };
-
-  if (!request.responseText) return fallback;
-
+  let body: Record<string, unknown> = {};
   try {
-    const payload: unknown = JSON.parse(request.responseText);
-    if (!payload || typeof payload !== 'object') return fallback;
+    body = JSON.parse(request.responseText) ?? {};
+  } catch {
+    // 空的或不是 JSON 的回應，當成沒有任何欄位。
+  }
 
-    const body = payload as Record<string, unknown>;
-    const media = body.media;
-    const failures = body.failures;
+  const { media, failures, details, error } = body;
+  return {
+    ok: request.status >= 200 && request.status < 300,
+    status: request.status,
+    media: Array.isArray(media) && media.every(isMediaFile) ? media : [],
+    failures: Array.isArray(failures) ? failures.filter(isUploadFailure) : [],
     // 驗證失敗時伺服器以 { name, reason } 列出檔案
-    const details = Array.isArray(body.details)
-      ? body.details.flatMap((detail: unknown) => {
+    details: Array.isArray(details)
+      ? details.flatMap((detail: unknown) => {
           const item = detail as Record<string, unknown> | null;
           return item && typeof item.name === 'string' && typeof item.reason === 'string'
             ? [{ name: item.name, error: item.reason }]
             : [];
         })
-      : [];
-    return {
-      ...fallback,
-      media: Array.isArray(media) && media.every(isMediaFile) ? media : [],
-      failures: Array.isArray(failures) ? failures.filter(isUploadFailure) : [],
-      details,
-      error: typeof body.error === 'string' ? body.error : undefined
-    };
-  } catch {
-    return fallback;
-  }
+      : [],
+    error: typeof error === 'string' ? error : undefined
+  };
 }
 
 /**
@@ -253,15 +212,13 @@ export async function uploadFiles({
   onProgress,
   onUnauthorized,
 }: UploadOptions): Promise<UploadResult> {
-  const safePath = trimSlashes(path.trim());
-
   const formData = new FormData();
   files.forEach((mediaFile, index) => {
     formData.append('files', mediaFile);
     const thumbnail = thumbnails.get(mediaFile);
     if (thumbnail) formData.append('thumb-' + index, thumbnail, 'thumbnail');
   });
-  formData.append('path', safePath);
+  formData.append('path', path);
 
   return new Promise<UploadResult>((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -273,11 +230,7 @@ export async function uploadFiles({
     }
 
     request.upload.onprogress = (event) => {
-      if (!event.lengthComputable) {
-        onProgress?.(null);
-        return;
-      }
-      onProgress?.(Math.round((event.loaded / event.total) * 100));
+      onProgress?.(event.lengthComputable ? Math.round((event.loaded / event.total) * 100) : null);
     };
 
     request.onload = () => {

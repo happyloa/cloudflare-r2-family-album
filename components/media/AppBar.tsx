@@ -11,7 +11,7 @@ function useScrolledPast(target: RefObject<HTMLElement | null>) {
   const [past, setPast] = useState(false);
   useEffect(() => {
     const element = target.current;
-    if (!element || typeof IntersectionObserver === 'undefined') return;
+    if (!element) return;
     const observer = new IntersectionObserver(([entry]) => {
       setPast(!entry.isIntersecting && entry.boundingClientRect.top < 56);
     }, { rootMargin: '-56px 0px 0px' });
