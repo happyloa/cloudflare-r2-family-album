@@ -69,6 +69,100 @@ describe('media listing reconciliation', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
+  it.each(['breadcrumb', 'browser back'] as const)('re-reads a forgotten parent on %s and still restores its search, filter and position', async (way) => {
+    const scrollTo = vi.mocked(window.scrollTo);
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => { result.current.setSearchQuery('first'); result.current.setFilter('image'); });
+    vi.stubGlobal('scrollY', 640);
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files).toHaveLength(1));
+    expect(result.current.searchQuery).toBe('');
+    expect(result.current.filter).toBe('all');
+
+    act(() => result.current.forgetListings());
+    let finishReading!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { finishReading = resolve; }));
+    scrollTo.mockClear();
+    if (way === 'breadcrumb') act(() => result.current.setCurrentPrefix(''));
+    else act(() => { window.history.replaceState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.files).toEqual([]);
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 640);
+
+    await act(async () => { finishReading(listing('first.jpg')); });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.searchQuery).toBe('first');
+    expect(result.current.filter).toBe('image');
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+  });
+
+  it('remembers where the parent was even when it is left again before it finishes loading', async () => {
+    const scrollTo = vi.mocked(window.scrollTo);
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockImplementation(async () => listing('trip/photo.jpg', null, 'trip'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.stubGlobal('scrollY', 640);
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files).toHaveLength(1));
+
+    act(() => result.current.forgetListings());
+    vi.stubGlobal('scrollY', 0);
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    act(() => result.current.setCurrentPrefix(''));
+    expect(result.current.loading).toBe(true);
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    fetchMock.mockResolvedValueOnce(listing('first.jpg'));
+    act(() => result.current.setCurrentPrefix(''));
+    await waitFor(() => expect(result.current.files.map(file => file.key)).toEqual(['first.jpg']));
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+  });
+
+  it('keeps the restored search when a forgotten parent only loads on the second try', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setSearchQuery('first'));
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files).toHaveLength(1));
+
+    act(() => result.current.forgetListings());
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    act(() => result.current.setCurrentPrefix(''));
+    await waitFor(() => expect(result.current.loadError).not.toBeNull());
+    fetchMock.mockResolvedValueOnce(listing('first.jpg'));
+    await act(async () => { await result.current.loadMedia(); });
+    expect(result.current.files).toHaveLength(1);
+    expect(result.current.searchQuery).toBe('first');
+  });
+
+  it('clears the restored search and filter when the parent turns out to be empty', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => { result.current.setSearchQuery('first'); result.current.setFilter('image'); });
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files).toHaveLength(1));
+
+    act(() => result.current.forgetListings());
+    fetchMock.mockResolvedValueOnce(Response.json({ prefix: '', folders: [], files: [], nextCursor: null }));
+    act(() => result.current.setCurrentPrefix(''));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.searchQuery).toBe('');
+    expect(result.current.filter).toBe('all');
+  });
+
   it('loads every page before showing a folder, so the newest photo and later folders are there from the start', async () => {
     const photo = (key: string, lastModified: string) => ({ key, url: `/test-media/${key}`, type: 'image', lastModified });
     const fetchMock = vi.fn()
