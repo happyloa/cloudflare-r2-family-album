@@ -16,3 +16,12 @@ export function getUploadTime(key: string) {
 export function getMediaName(key: string) {
   return getBaseName(key).replace(UPLOAD_ID_PREFIX, '');
 }
+
+const CAMERA_NAME = /^(?:(?:IMG|DSC[FN]?|VID|PXL|MVIMG|MVI|MOV|GOPR|WP|FB_IMG|LINE(?:_ALBUM|_MOVIE)?|received|Screenshots?|Screen Recording|signal|image|video|photo)[\s_-]*)*[\d\s_.()~-]*$/i;
+const RANDOM_NAME = /^(?=.*\d)[\da-f]{8}(?:-?[\da-f]{4}){3}-?[\da-f]{12}$/i;
+
+/** 相機、通訊軟體或系統自動取的檔名對看照片的人沒有意義；自己取的名字才值得一直顯示在照片上。 */
+export function isGeneratedName(name: string) {
+  const base = name.replace(/\.[^.]+$/, '');
+  return CAMERA_NAME.test(base) || RANDOM_NAME.test(base);
+}

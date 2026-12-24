@@ -16,6 +16,7 @@ type UseAdminAuthProps = {
 // 密碼僅用於登入。後續要求同時需要 HttpOnly Cookie 和記憶體中的隨機憑證。
 export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   const [adminToken, setAdminToken] = useState("");
+  const [expiresAt, setExpiresAt] = useState(0);
   const isAdmin = Boolean(adminToken);
   const adminTimeoutRef = useRef<number | null>(null);
   // 同步保存最新 token，供非同步流程（如拖曳上傳）在 setState 尚未 flush 時讀取
@@ -54,6 +55,7 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
       window.clearTimeout(adminTimeoutRef.current);
     }
 
+    setExpiresAt(Date.now() + ADMIN_SESSION_DURATION_MS);
     adminTimeoutRef.current = window.setTimeout(() => {
       clearAdminSession("管理模式已逾時，請重新輸入。");
     }, ADMIN_SESSION_DURATION_MS);
@@ -185,6 +187,8 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   return {
     adminTokenRef,
     isAdmin,
+    /** 這次登入的到期時間（毫秒），供畫面顯示剩餘分鐘。 */
+    expiresAt,
     validateAndApplyToken,
     clearAdminSession,
     requestAdminToken,

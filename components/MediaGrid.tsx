@@ -1,21 +1,27 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { UPLOAD_INPUT_ACCEPT } from '@/lib/upload/constants';
 
-import { RenameModal } from './media/RenameModal';
-import { BreadcrumbNav } from './media/BreadcrumbNav';
+import { parseFolderName } from '@/lib/folder-name';
+import { AdminDock } from './media/AdminDock';
+import { AlbumHeader, Ambient } from './media/AlbumHeader';
+import { AppBar } from './media/AppBar';
+import { BackToTop } from './media/BackToTop';
 import { ConfirmDialog } from './media/ConfirmDialog';
 import { ContextMenu, ContextMenuItem } from './media/ContextMenu';
 import { MAX_ADMIN_TOKEN_LENGTH } from './media/constants';
 import { MAX_FOLDER_DEPTH } from '@/lib/constants';
-import { DropzoneOverlay } from './media/DropzoneOverlay';
+import { Spinner } from './media/Dialog';
+import { DropStrip } from './media/DropStrip';
 import { EmptyState } from './media/EmptyState';
+import { forgetFolderCovers } from './media/folderCovers';
 import { FolderGrid, groupFoldersByYear } from './media/FolderGrid';
 import { useAdminAuth } from './media/hooks/useAdminAuth';
 import { useBucketUsage } from './media/hooks/useBucketUsage';
 import { useContextMenu } from './media/hooks/useContextMenu';
+import { useDensity } from './media/hooks/useDensity';
 import { useDialogs } from './media/hooks/useDialogs';
 import { useDropUpload } from './media/hooks/useDropUpload';
 import { useMediaActions } from './media/hooks/useMediaActions';
@@ -24,26 +30,38 @@ import { useMediaDragDrop } from './media/hooks/useMediaDragDrop';
 import { useMediaPreview } from './media/hooks/useMediaPreview';
 import { useMessage } from './media/hooks/useMessage';
 import { makeSelectionId, useSelection } from './media/hooks/useSelection';
+import { AlertIcon, EyeIcon, FolderIcon, MoveIcon, PencilIcon, TrashIcon } from './media/icons';
 import { MediaPreviewModal } from './media/MediaPreviewModal';
-import { MediaControls } from './media/MediaControls';
+import { MediaControls, MediaFilters } from './media/MediaControls';
 import { MediaSection } from './media/MediaSection';
 import { MediaSkeleton } from './media/MediaSkeleton';
 import { MessageToast } from './media/MessageToast';
+import { prefersReducedMotion, sampleImage, withTileTransition } from './media/motion';
 import { MovePickerModal } from './media/MovePickerModal';
 import { NewFolderModal } from './media/NewFolderModal';
 import { PasswordPromptModal } from './media/PasswordPromptModal';
-import { SelectionToolbar } from './media/SelectionToolbar';
-import { Toolbar } from './media/Toolbar';
+import { RenameModal } from './media/RenameModal';
 import { TrashPanel } from './media/TrashPanel';
-import { getDepth, getPathSegments, getPathTrail } from '@/lib/path';
-import { MediaTarget } from './media/types';
+import { DropHint, UploadCard } from './media/UploadOverlays';
+import { getBaseName, getDepth, getParentPath, getPathTrail } from '@/lib/path';
+import { MediaFile, MediaTarget } from './media/types';
 
-type Breadcrumb = { label: string; key: string };
+const ALBUM_NAME = '我們這一家';
+const ROOT_LABEL = '全部相簿';
+
+/** 光暈固定取最新的一張照片，切換排序或篩選時顏色不會跟著跳。 */
+function newestImage(files: MediaFile[]) {
+  let newest: MediaFile | undefined;
+  for (const file of files) {
+    if (file.type === 'image' && (!newest || (file.lastModified ?? '') > (newest.lastModified ?? ''))) newest = file;
+  }
+  return newest?.key;
+}
 
 /**
  * MediaGrid Component: 專案核心元件
  * 整合媒體瀏覽、資料夾導覽、權限驗證、上傳、檔案操作，以及 Drive 風的多選 / 右鍵 / 拖曳上傳。
- * 拖曳上傳與頂部工具列分別抽到 useDropUpload / Toolbar。
+ * 訪客看到的是頂部列、標題與照片；管理動作集中在底部的 AdminDock。
  */
 export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   const { message, messageTone, pushMessage } = useMessage();
@@ -58,6 +76,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     currentPrefix,
     setCurrentPrefix,
     loadMedia,
+    forgetListings,
     removeLocalItems,
     upsertLocalItems,
     filter,
@@ -77,14 +96,21 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   } = useMediaData({ pushMessage, initialPrefix });
 
 
-  const { adminTokenRef, isAdmin, clearAdminSession, requestAdminToken, authorizedFetch } = useAdminAuth({
+  const [compact, setCompact] = useDensity();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const handleContentChanged = useCallback((prefixes: string[]) => {
+    forgetListings();
+    forgetFolderCovers(prefixes);
+  }, [forgetListings]);
+
+  const { adminTokenRef, isAdmin, expiresAt, clearAdminSession, requestAdminToken, authorizedFetch } = useAdminAuth({
     pushMessage,
     openPassword
   });
   const usage = useBucketUsage(isAdmin, authorizedFetch);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashRevision, setTrashRevision] = useState(0);
-  const refreshTrash = () => { setTrashRevision(value => value + 1); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
+  const refreshTrash = () => { setTrashRevision(value => value + 1); handleContentChanged(folders.map(folder => folder.key)); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
   useEffect(() => { if (!isAdmin) setTrashOpen(false); }, [isAdmin]);
 
   const {
@@ -105,9 +131,10 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     upsertLocalItems,
     currentPrefix,
     onTrashChanged: () => setTrashRevision(value => value + 1),
+    onContentChanged: handleContentChanged,
   });
 
-  const { isDragging, handleItemDragStart, handleItemDragEnd, moveDraggedItemTo } = useMediaDragDrop({
+  const { draggingKey, handleItemDragStart, handleItemDragEnd, moveDraggedItemTo } = useMediaDragDrop({
     isAdmin,
     requestAdminToken,
     pushMessage,
@@ -116,19 +143,20 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   // 選取項目順序：資料夾在前、檔案在後（供範圍選取）。
   // 根目錄的資料夾依年份分組顯示，這裡用同樣的順序，範圍選取才不會選到畫面上不相鄰的項目。
+  const oldestFirst = sortKey === 'date' && sortDir === 'asc';
   const orderedIds = useMemo(() => {
     const visibleFolders = currentPrefix === ''
-      ? groupFoldersByYear(filteredFolders).flatMap(([, group]) => group)
+      ? groupFoldersByYear(filteredFolders, oldestFirst).flatMap(([, group]) => group)
       : filteredFolders;
     return [
       ...visibleFolders.map((folder) => makeSelectionId(folder.key, true)),
       ...filteredFiles.map((file) => makeSelectionId(file.key, false))
     ];
-  }, [currentPrefix, filteredFolders, filteredFiles]);
+  }, [currentPrefix, filteredFolders, filteredFiles, oldestFirst]);
   const selection = useSelection(orderedIds);
   const { menu, openMenu, closeMenu } = useContextMenu();
 
-  const { dropActive, dropUploading, dropProgress, internalDragRef, handleDroppedFiles } = useDropUpload({
+  const { dropActive, uploadStatus, uploadIssues, dismissUploadIssues, internalDragRef, handleDroppedFiles } = useDropUpload({
     currentPrefix,
     adminTokenRef,
     requestAdminToken,
@@ -138,10 +166,11 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     usageBytes: usage.usageBytes,
     refreshUsage: usage.refresh,
     loadMedia,
-    upsertLocalItems
+    upsertLocalItems,
+    onContentChanged: handleContentChanged
   });
 
-  const { preview, openPreview, closePreview, showInPreview } = useMediaPreview();
+  const { preview, openPreview, closePreview } = useMediaPreview();
   const [moveItems, setMoveItems] = useState<MediaTarget[] | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -161,9 +190,18 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   const depth = Math.min(getDepth(currentPrefix), MAX_FOLDER_DEPTH);
 
-  const breadcrumbTrail: Breadcrumb[] = useMemo(() => [{ label: '根目錄', key: '' }, ...getPathTrail(currentPrefix)], [currentPrefix]);
+  const crumbs = useMemo(() => (currentPrefix
+    ? [{ label: ROOT_LABEL, key: '' }, ...getPathTrail(currentPrefix).slice(0, -1).map((crumb) => ({ key: crumb.key, label: parseFolderName(crumb.label).title }))]
+    : []), [currentPrefix]);
+  const heading = currentPrefix ? parseFolderName(getBaseName(currentPrefix)) : { title: ALBUM_NAME, date: null };
+  const parentPrefix = currentPrefix ? getParentPath(currentPrefix) : null;
 
-  const parentPrefix = currentPrefix ? getPathSegments(currentPrefix).slice(0, -1).join('/') : null;
+  // 頁首光暈：圖片載入後取樣，換資料夾就重來。根目錄的照片彼此無關，不加光暈。
+  const [ambient, setAmbient] = useState<{ prefix: string; image: string | null }>({ prefix: '', image: null });
+  const ambientKey = useMemo(() => (currentPrefix ? newestImage(files) : undefined), [currentPrefix, files]);
+  const handleAmbientImage = useCallback((image: HTMLImageElement) => {
+    setAmbient((previous) => (previous.prefix === currentPrefix && previous.image ? previous : { prefix: currentPrefix, image: sampleImage(image) }));
+  }, [currentPrefix]);
 
   const handleEnterFolder = (folderKey: string) => {
     if (getDepth(folderKey) > MAX_FOLDER_DEPTH) {
@@ -172,10 +210,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     }
     pushMessage('', 'info');
     setCurrentPrefix(folderKey);
-  };
-
-  const handleBack = () => {
-    if (parentPrefix !== null) setCurrentPrefix(parentPrefix);
   };
 
   const handleClearAdminToken = () => {
@@ -225,11 +259,11 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
     if (useBatch) {
       return [
-        { label: `移動所選 (${selection.selectedCount})`, icon: '📁', onSelect: () => void openMove(selection.selectedItems) },
+        { label: `移動所選 (${selection.selectedCount})`, icon: <MoveIcon />, onSelect: () => void openMove(selection.selectedItems) },
         { type: 'separator' },
         {
           label: `刪除所選 (${selection.selectedCount})`,
-          icon: '🗑️',
+          icon: <TrashIcon />,
           danger: true,
           onSelect: () => void handleDelete(selection.selectedItems)
         }
@@ -237,11 +271,11 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     }
 
     return [
-      { label: target.isFolder ? '開啟資料夾' : '預覽', icon: target.isFolder ? '📂' : '👁️', onSelect: () => openTarget(target) },
-      { label: '重新命名', icon: '✏️', onSelect: () => void openRename(target) },
-      { label: '移動', icon: '📁', onSelect: () => void openMove([{ key: target.key, isFolder: target.isFolder }]) },
+      { label: target.isFolder ? '開啟資料夾' : '預覽', icon: target.isFolder ? <FolderIcon /> : <EyeIcon />, onSelect: () => openTarget(target) },
+      { label: '重新命名', icon: <PencilIcon />, onSelect: () => void openRename(target) },
+      { label: '移動', icon: <MoveIcon />, onSelect: () => void openMove([{ key: target.key, isFolder: target.isFolder }]) },
       { type: 'separator' },
-      { label: '刪除', icon: '🗑️', danger: true, onSelect: () => void handleDelete([{ key: target.key, isFolder: target.isFolder }]) }
+      { label: '刪除', icon: <TrashIcon />, danger: true, onSelect: () => void handleDelete([{ key: target.key, isFolder: target.isFolder }]) }
     ];
   }, [menu.target, selection.selectionMode, selection.selectedCount, files]);
 
@@ -293,36 +327,58 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   const hasItems = files.length > 0 || folders.length > 0;
   const hasSearchQuery = Boolean(searchQuery.trim());
   const hasSearchResults = filteredFiles.length > 0 || filteredFolders.length > 0;
-  const filterLabel = filterVisible ? (filter === 'all' ? '全部' : filter === 'image' ? '僅圖片' : '僅影片') : '全部';
+  const videoCount = files.filter((file) => file.type === 'video').length;
+  const photoCount = files.length - videoCount;
+  const counts = [
+    folders.length ? `${folders.length} 本相簿` : '',
+    photoCount ? `${photoCount} 張照片` : '',
+    videoCount ? `${videoCount} 部影片` : ''
+  ].filter(Boolean);
+  const mediaFilters = (
+    <MediaFilters
+      filter={filter}
+      onFilterChange={(value) => withTileTransition(() => setFilter(value))}
+      compact={compact}
+      onCompactChange={(value) => withTileTransition(() => setCompact(value))}
+    />
+  );
+  const finishDrag = () => { internalDragRef.current = false; };
+  const pickUpload = () => uploadInputRef.current?.click();
 
   return (
-    <section className="relative space-y-6" aria-busy={loading}>
-      <MessageToast message={message} tone={messageTone} />
-      {isAdmin ? (
-        <>
-          <button type="button" onClick={() => setTrashOpen(true)} aria-label="開啟垃圾桶" title="垃圾桶"
-            className="fixed right-5 z-40 flex size-14 cursor-pointer items-center justify-center rounded-full border border-surface-600 bg-surface-900 text-primary-200 shadow-lg transition-colors hover:border-primary-400 hover:bg-surface-800"
-            style={{ bottom: `calc(${selection.selectedCount ? '7rem' : '1.5rem'} + env(safe-area-inset-bottom, 0px))` }}>
-            <svg className="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5} aria-hidden><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
-          <TrashPanel open={trashOpen} revision={trashRevision} authorizedFetch={authorizedFetch} onClose={() => setTrashOpen(false)} onChanged={refreshTrash} confirm={confirm} />
-        </>
-      ) : null}
-
-      <Toolbar
+    <section aria-busy={loading}>
+      <AppBar
+        title={heading.title}
+        crumbs={crumbs}
+        titleRef={headingRef}
         isAdmin={isAdmin}
-        usageBytes={usage.usageBytes}
-        usageLoading={usage.loading}
-        usageError={usage.error}
-        uploading={dropUploading}
-        canCreateFolder={depth < MAX_FOLDER_DEPTH}
+        sessionExpiresAt={expiresAt}
+        refreshing={loading}
+        onNavigate={setCurrentPrefix}
+        onRefresh={() => void loadMedia(currentPrefix)}
         onEnableAdmin={() => void requestAdminToken('請輸入管理密碼以啟用管理模式')}
-        onExitAdmin={handleClearAdminToken}
-        onPickUpload={() => uploadInputRef.current?.click()}
-        onCreateFolder={() => setNewFolderOpen(true)}
       />
 
-      {/* 隱藏的上傳檔案 input（＋ 新增 → 上傳檔案） */}
+      {isAdmin ? (
+        <AdminDock
+          selectedCount={selection.selectedCount}
+          canSelectAll={selection.selectedCount < orderedIds.length}
+          usage={usage}
+          uploading={uploadStatus !== null}
+          canCreateFolder={depth < MAX_FOLDER_DEPTH}
+          onPickUpload={pickUpload}
+          onCreateFolder={() => setNewFolderOpen(true)}
+          onOpenTrash={() => setTrashOpen(true)}
+          onExitAdmin={handleClearAdminToken}
+          onSelectAll={selection.selectAll}
+          onClearSelection={selection.clear}
+          onMoveSelected={() => void openMove(selection.selectedItems)}
+          onRenameSelected={() => { if (selection.selectedItems[0]) void openRename(selection.selectedItems[0]); }}
+          onDeleteSelected={() => void handleDelete(selection.selectedItems)}
+        />
+      ) : null}
+
+      {/* 隱藏的上傳檔案 input（新增 → 上傳檔案） */}
       <input
         ref={uploadInputRef}
         type="file"
@@ -336,160 +392,170 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         }}
       />
 
-      <BreadcrumbNav
-        breadcrumbTrail={breadcrumbTrail}
-        currentPrefix={currentPrefix}
-        foldersCount={folders.length}
-        filesCount={files.length}
-        hasMore={hasMore}
-        onBack={handleBack}
-        onRefresh={() => loadMedia(currentPrefix)}
-        onNavigate={setCurrentPrefix}
-        loading={loading}
-      />
-
-      {isAdmin && isDragging && parentPrefix !== null ? (
-        <section
-          className="flex items-center justify-between gap-3 rounded-2xl border-2 border-dashed border-primary-400/60 bg-primary-500/10 px-4 py-3 text-primary-50"
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
+      {isAdmin && draggingKey !== null ? (
+        <DropStrip
+          parentLabel={crumbs.at(-1)?.label ?? null}
+          folders={filteredFolders.filter((folder) => folder.key !== draggingKey)}
+          onDrop={(key) => {
+            finishDrag();
+            void moveDraggedItemTo(key ?? parentPrefix ?? '');
           }}
-          onDrop={(event) => {
-            event.preventDefault();
-            internalDragRef.current = false;
-            void moveDraggedItemTo(parentPrefix);
-          }}
-          aria-label="將項目放到上一層"
-        >
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <span className="text-lg">⬆️</span>
-            <span>放到上一層</span>
-          </div>
-          <p className="text-xs text-primary-100/80">將拖曳中的項目移動到「{parentPrefix || '根目錄'}」</p>
-        </section>
+        />
       ) : null}
 
-      {loading ? (
-        <MediaSkeleton isRootLevel={currentPrefix === ''} />
-      ) : (
-        <>
-          {loadError ? (
-            <div
-              role="alert"
-              className="flex flex-col gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-4 text-sm text-red-50 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <p className="font-semibold">無法載入目前資料夾</p>
-                <p className="mt-1 text-red-100/80">{loadError}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadMedia(currentPrefix)}
-                className="shrink-0 cursor-pointer rounded-lg border border-red-300/40 bg-surface-950/30 px-3 py-2 font-semibold text-red-50 transition-colors hover:bg-red-500/20"
-              >
-                再試一次
+      <div className="relative isolate">
+        <Ambient image={ambient.prefix === currentPrefix ? ambient.image : null} />
+        <div className={`page ${isAdmin ? 'pb-32' : 'pb-20'}`}>
+          <AlbumHeader ref={headingRef} title={heading.title} date={heading.date} isRoot={!currentPrefix}>
+            {counts.map((text, index) => (
+              <span key={text} className="flex animate-fade-in items-center gap-2.5">
+                {index > 0 || heading.date ? <span className="size-[3px] rounded-full bg-surface-500" aria-hidden /> : null}
+                {text}
+              </span>
+            ))}
+            {folders.length > 0 && files.length > 0 ? (
+              <button type="button" className="link-btn" onClick={() => document.getElementById('album-media')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}>
+                看照片
               </button>
+            ) : null}
+          </AlbumHeader>
+
+          {loading && !hasItems ? (
+            <MediaSkeleton isRootLevel={currentPrefix === ''} />
+          ) : (
+            <div key={currentPrefix} className={`animate-rise-in ${folders.length ? 'space-y-7' : 'space-y-4'}`}>
+              {loadError ? (
+                <div role="alert" className="flex flex-col gap-4 rounded-2xl bg-[#e0645c]/12 px-5 py-4 text-sm leading-6 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex gap-3">
+                    <AlertIcon className="mt-0.5 size-5 shrink-0 text-[#f1a7a2]" />
+                    <div>
+                      <p className="font-medium text-surface-50">無法載入目前資料夾</p>
+                      <p className="text-surface-300">{loadError}</p>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => void loadMedia(currentPrefix)} className="btn btn-quiet">再試一次</button>
+                </div>
+              ) : null}
+
+              {!loadError && !hasItems && !hasMore ? <EmptyState atMaxDepth={depth >= MAX_FOLDER_DEPTH} onUpload={isAdmin ? pickUpload : undefined} /> : null}
+
+              {searchEnabled ? (
+                <div className="space-y-3">
+                  <MediaControls
+                    searchEnabled={searchEnabled}
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    sortKey={sortKey}
+                    sortDir={sortDir}
+                    onSortKeyChange={(value) => withTileTransition(() => setSortKey(value))}
+                    onSortDirToggle={() => {
+                      const next = sortDir === 'asc' ? 'desc' : 'asc';
+                      withTileTransition(() => setSortDir(next));
+                    }}
+                  >
+                    {folders.length || !files.length ? null : mediaFilters}
+                  </MediaControls>
+                  {hasMore ? (
+                    <p role="status" className="text-[13px] leading-5 text-surface-300">
+                      {hasSearchQuery || filter !== 'all'
+                        ? (loadingMore ? '正在搜尋剩餘項目…' : '還有項目尚未載入，搜尋結果可能不完整。請按「載入更多」。')
+                        : (loadingMore ? '正在載入剩餘項目…' : '還有項目尚未載入，目前只排序已載入的部分。請按「載入更多」。')}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {hasSearchQuery && hasItems && !hasSearchResults ? (
+                <div className="flex flex-col items-center gap-4 py-12 text-center text-sm leading-6 text-surface-300">
+                  <p role="status">{hasMore ? `目前已載入的項目沒有符合「${searchQuery.trim()}」的結果。` : `找不到符合「${searchQuery.trim()}」的資料夾或媒體檔。`}</p>
+                  <button type="button" className="btn btn-quiet" onClick={() => setSearchQuery('')}>顯示全部項目</button>
+                </div>
+              ) : null}
+
+              <FolderGrid
+                folders={filteredFolders}
+                isAdmin={isAdmin}
+                onEnter={handleEnterFolder}
+                isRootLevel={currentPrefix === ''}
+                searching={hasSearchQuery}
+                oldestFirst={oldestFirst}
+                isDragging={isAdmin && draggingKey !== null}
+                onDropItem={(targetKey) => {
+                  finishDrag();
+                  void moveDraggedItemTo(targetKey);
+                }}
+                onItemDragStart={(folderKey, event) => {
+                  internalDragRef.current = true;
+                  handleItemDragStart({ key: folderKey, isFolder: true }, event);
+                }}
+                onItemDragEnd={() => {
+                  finishDrag();
+                  handleItemDragEnd();
+                }}
+                isSelected={selection.isSelected}
+                selectionMode={selection.selectionMode}
+                onItemClick={selection.handleClick}
+                onToggleSelect={selection.toggle}
+                onContextMenu={openMenu}
+              />
+
+              {filterVisible && (!hasSearchQuery || hasSearchResults) ? (
+                <div id="album-media" className="scroll-mt-16">
+                  <MediaSection
+                    allFilesCount={files.length}
+                    showSearchEmpty={hasSearchResults}
+                    files={filteredFiles}
+                    hasMore={hasMore}
+                    onSelect={openPreview}
+                    filter={filter}
+                    compact={compact}
+                    controls={folders.length ? mediaFilters : undefined}
+                    searchQuery={searchQuery}
+                    isAdmin={isAdmin}
+                    isSelected={selection.isSelected}
+                    selectionMode={selection.selectionMode}
+                    onItemClick={selection.handleClick}
+                    onToggleSelect={selection.toggle}
+                    onContextMenu={openMenu}
+                    ambientKey={ambientKey}
+                    onAmbientImage={handleAmbientImage}
+                    onDragStart={(file, event) => {
+                      internalDragRef.current = true;
+                      handleItemDragStart({ key: file.key, isFolder: false }, event);
+                    }}
+                    onDragEnd={() => {
+                      finishDrag();
+                      handleItemDragEnd();
+                    }}
+                  />
+                </div>
+              ) : null}
+
+              {hasMore ? (
+                <div className="flex justify-center" aria-live="polite">
+                  <button type="button" onClick={loadMore} disabled={loadingMore} className="btn btn-quiet">
+                    {loadingMore ? <Spinner /> : null}
+                    <span>{loadingMore ? '載入中…' : '載入更多'}</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          )}
+        </div>
+      </div>
 
-          {!loadError && !hasItems && !hasMore && <EmptyState atMaxDepth={depth >= MAX_FOLDER_DEPTH} />}
+      <BackToTop raised={isAdmin} />
 
-          {hasSearchQuery && hasItems && !hasSearchResults ? (
-            <div className="rounded-2xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-200" role="status">
-              {hasMore ? `目前已載入的項目沒有符合「${searchQuery.trim()}」的結果。` : `找不到符合「${searchQuery.trim()}」的資料夾或媒體檔。`}
-            </div>
-          ) : null}
+      <TrashPanel open={trashOpen && isAdmin} revision={trashRevision} authorizedFetch={authorizedFetch} onClose={() => setTrashOpen(false)} onChanged={refreshTrash} confirm={confirm} />
 
-          <MediaControls
-            filter={filter}
-            filterVisible={filterVisible}
-            onFilterChange={(value) => setFilter(value)}
-            searchEnabled={searchEnabled}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            sortKey={sortKey}
-            sortDir={sortDir}
-            onSortKeyChange={setSortKey}
-            onSortDirToggle={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
-            hasMore={hasMore}
-            loadingMore={loadingMore}
-          />
-
-          <FolderGrid
-            folders={filteredFolders}
-            isAdmin={isAdmin}
-            onEnter={handleEnterFolder}
-            isRootLevel={currentPrefix === ''}
-            searching={hasSearchQuery}
-            isDragging={isAdmin ? isDragging : false}
-            onDropItem={(targetKey) => {
-              internalDragRef.current = false;
-              void moveDraggedItemTo(targetKey);
-            }}
-            onItemDragStart={(folderKey, event) => {
-              internalDragRef.current = true;
-              handleItemDragStart({ key: folderKey, isFolder: true }, event);
-            }}
-            onItemDragEnd={() => {
-              internalDragRef.current = false;
-              handleItemDragEnd();
-            }}
-            isSelected={selection.isSelected}
-            selectionMode={selection.selectionMode}
-            onItemClick={selection.handleClick}
-            onToggleSelect={selection.toggle}
-            onContextMenu={openMenu}
-          />
-
-          <MediaSection
-            allFilesCount={files.length}
-            showSearchEmpty={hasSearchResults}
-            files={filteredFiles}
-            hasMore={hasMore}
-            onSelect={openPreview}
-            filterLabel={filterLabel}
-            filter={filter}
-            searchQuery={searchQuery}
-            isAdmin={isAdmin}
-            isSelected={selection.isSelected}
-            selectionMode={selection.selectionMode}
-            onItemClick={selection.handleClick}
-            onToggleSelect={selection.toggle}
-            onContextMenu={openMenu}
-            onDragStart={(file, event) => {
-              internalDragRef.current = true;
-              handleItemDragStart({ key: file.key, isFolder: false }, event);
-            }}
-            onDragEnd={() => {
-              internalDragRef.current = false;
-              handleItemDragEnd();
-            }}
-          />
-          {hasMore ? (
-            <div className="flex justify-center py-6" aria-live="polite">
-              <button type="button" onClick={loadMore} disabled={loadingMore} className="flex cursor-pointer items-center gap-2 rounded-full border border-surface-700 bg-surface-800/80 px-4 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-primary-500/60 hover:bg-primary-500/10 hover:text-primary-100 disabled:cursor-wait disabled:opacity-60">
-                {loadingMore ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-400/40 border-t-primary-400" aria-hidden /> : null}
-                <span>{loadingMore ? '載入中…' : '載入更多'}</span>
-              </button>
-            </div>
-          ) : null}
-        </>
-      )}
-
-      <RenameModal
-        key={renameTarget?.key ?? ''}
-        target={renameTarget}
-        onCancel={() => setRenameTarget(null)}
-        onConfirm={handleRename}
-      />
+      <RenameModal target={renameTarget} onCancel={() => setRenameTarget(null)} onConfirm={handleRename} />
 
       <MediaPreviewModal
         media={preview.media}
         allFiles={filteredFiles}
         onClose={closePreview}
-        onNavigate={showInPreview}
         triggerElement={preview.trigger}
+        instantClose={preview.instant}
       />
 
       <MovePickerModal
@@ -512,22 +578,12 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
       <ContextMenu open={menu.open} x={menu.x} y={menu.y} items={contextItems} onClose={closeMenu} />
 
-      <SelectionToolbar
-        count={selection.selectedCount}
-        onMove={() => void openMove(selection.selectedItems)}
-        onDelete={() => void handleDelete(selection.selectedItems)}
-        onClear={selection.clear}
-      />
-
-      <DropzoneOverlay
-        active={dropActive && isAdmin}
-        uploading={dropUploading}
-        progress={dropProgress}
-        targetLabel={currentPrefix || '根目錄'}
-      />
+      <UploadCard status={uploadStatus} issues={uploadIssues} onDismiss={dismissUploadIssues} />
+      <DropHint active={dropActive && isAdmin} targetLabel={heading.title === ALBUM_NAME ? '根目錄' : heading.title} />
 
       <PasswordPromptModal request={passwordReq} maxLength={MAX_ADMIN_TOKEN_LENGTH} onClose={closePassword} />
       <ConfirmDialog request={confirmReq} onClose={closeConfirm} />
+      <MessageToast message={message} tone={messageTone} />
     </section>
   );
 }

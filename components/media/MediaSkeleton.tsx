@@ -1,70 +1,32 @@
 'use client';
 
-const folderPlaceholders = Array.from({ length: 3 });
-const mediaPlaceholders = Array.from({ length: 6 });
-
-/**
- * Matches FolderGrid and MediaSection while album data is loading.
- * The visual placeholders are decorative; assistive technology receives one status.
- */
+/** 載入中的佔位，形狀與相簿卡片、照片牆一致；裝飾用的方塊不讀給輔助工具聽，只說一次狀態。 */
 export function MediaSkeleton({ isRootLevel = true }: { isRootLevel?: boolean }) {
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className="space-y-6">
+    <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">正在載入相簿內容</span>
-
-      <div aria-hidden="true" className="space-y-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="skeleton-shimmer h-9 w-32 rounded-lg" />
-          <div className="skeleton-shimmer h-9 w-36 rounded-lg" />
-          <div className="skeleton-shimmer h-10 w-full rounded-lg sm:ml-auto sm:w-64" />
+      <div aria-hidden="true">
+        <div className="mb-8 flex gap-2">
+          <div className="skeleton h-11 flex-1 rounded-[10px] sm:max-w-80 sm:flex-none sm:basis-80" />
+          <div className="skeleton h-11 w-44 rounded-[10px] sm:ml-auto" />
         </div>
-        <section className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="skeleton-shimmer h-5 w-20 rounded-md" />
-            <div className="skeleton-shimmer h-4 w-10 rounded-md" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
-            {folderPlaceholders.map((_, index) => (
-              <div
-                key={'folder-skeleton-' + index}
-                className="min-w-0 space-y-2"
-              >
-                {isRootLevel ? <div className="skeleton-shimmer h-6 w-20 rounded-md" /> : null}
-                <div className="flex items-center gap-3 rounded-lg bg-surface-900/50 px-3 py-3">
-                  <div className="skeleton-shimmer size-6 flex-none rounded-md" />
-                  <div className={'skeleton-shimmer h-5 rounded-md ' + (index % 2 === 0 ? 'w-3/5' : 'w-4/5')} />
-                </div>
+        {isRootLevel ? (
+          <div className="album-grid">
+            {Array.from({ length: 12 }, (_, index) => (
+              <div key={index} className={`pt-2.5 ${index >= 6 ? 'max-sm:hidden' : ''}`}>
+                <div className="album-stack"><div className="skeleton absolute inset-0 rounded-sm" style={{ animationDelay: `${(index % 6) * 90}ms` }} /></div>
+                <div className="skeleton mt-3 h-4 w-3/4 rounded" />
+                <div className="skeleton mt-2 h-3 w-2/5 rounded" />
               </div>
             ))}
           </div>
-        </section>
-
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="skeleton-shimmer h-5 w-24 rounded-md" />
-              <div className="skeleton-shimmer h-4 w-16 rounded-md" />
-            </div>
-          </div>
-
-          <div className="album-gallery album-gallery-featured">
-            {mediaPlaceholders.map((_, index) => (
-              <div
-                key={'media-skeleton-' + index}
-                className="flex min-w-0 flex-col overflow-hidden rounded-lg"
-              >
-                <div className="media-frame relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-900">
-                  <div className="skeleton-shimmer h-full w-full" />
-                </div>
-                <div className="flex shrink-0 flex-col gap-1 px-1 py-3">
-                  <div className={'skeleton-shimmer h-4 rounded ' + (index % 3 === 0 ? 'w-3/4' : 'w-4/5')} />
-                  <div className="skeleton-shimmer h-3 w-1/2 rounded" />
-                </div>
-              </div>
+        ) : (
+          <div className="photo-grid">
+            {Array.from({ length: 13 }, (_, index) => (
+              <div key={index} className="skeleton aspect-square rounded-(--tile-radius) data-feature:col-span-2 data-feature:row-span-2" data-feature={index === 0 || undefined} style={{ animationDelay: `${(index % 5) * 90}ms` }} />
             ))}
           </div>
-        </section>
+        )}
       </div>
     </div>
   );

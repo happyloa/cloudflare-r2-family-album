@@ -1,22 +1,38 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getMediaName } from '@/lib/media-name';
 
+import { getMediaName } from '@/lib/media-name';
+import { FilmIcon, ImageIcon, PlayIcon } from './icons';
 import { MediaFile } from './types';
 
-function MediaBadge({ type }: { type: MediaFile['type'] }) {
-  if (type === 'image') return null;
+// 這次造訪已經看過的圖片。返回資料夾或切換篩選時縮圖會重新掛載，看過的就不必再淡入一次。
+const seenUrls = new Set<string>();
+
+function formatDuration(seconds: number) {
+  const total = Math.max(1, Math.round(seconds));
+  const minutes = Math.floor(total / 60) % 60;
+  const hours = Math.floor(total / 3600);
+  const tail = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
+}
+
+function BrokenThumbnail({ type }: { type: MediaFile['type'] }) {
+  const Icon = type === 'video' ? FilmIcon : ImageIcon;
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-end text-xs font-semibold text-white">
-      <span className="rounded-md bg-surface-950/80 px-2 py-1 text-xs text-surface-100">
-        影片
-      </span>
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-surface-900 px-3 text-center text-xs leading-5 text-surface-400">
+      <Icon className="size-6" />
+      <p className="line-clamp-2">無法顯示縮圖，點一下查看檔案</p>
     </div>
   );
 }
 
-function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady: () => void }) {
+function VideoPreview({ src, alt, onReady, onDuration }: {
+  src: string;
+  alt: string;
+  onReady: () => void;
+  onDuration: (seconds: number) => void;
+}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [canPreview, setCanPreview] = useState(true);
   const [shouldLoad, setShouldLoad] = useState(false);
@@ -66,21 +82,12 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
     setWantsPlayback(true);
   };
 
-  if (!canPreview) {
-    return (
-      <div className="flex h-full w-full items-center justify-center bg-surface-900 text-surface-100">
-        <div className="flex flex-col items-center gap-2 text-xs font-semibold">
-          <span className="rounded-full bg-surface-800/70 px-3 py-1 text-[11px] text-surface-200">影片</span>
-          <p className="text-center text-surface-400">無法顯示縮圖，點擊查看檔案</p>
-        </div>
-      </div>
-    );
-  }
+  if (!canPreview) return <BrokenThumbnail type="video" />;
 
   return (
     <video
       ref={videoRef}
-      className="h-full w-full object-cover"
+      className="thumb-media"
       src={shouldLoad ? src : undefined}
       muted
       playsInline
@@ -88,55 +95,72 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
       draggable={false}
       preload="metadata"
       aria-label={alt}
-      onPointerEnter={startPreview}
+      tabIndex={-1}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') startPreview(); }}
       onPointerLeave={() => setWantsPlayback(false)}
+      onLoadedMetadata={(event) => {
+        const video = event.currentTarget;
+        if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+        onDuration(video.duration);
+        // iOS 只讀中繼資料時不會畫出任何畫面，跳到開頭一點點才會解出一格當縮圖。
+        if (video.paused && video.currentTime === 0) video.currentTime = Math.min(0.1, video.duration / 2);
+      }}
       onLoadedData={onReady}
+      onSeeked={onReady}
       onError={() => { setCanPreview(false); onReady(); }}
     />
   );
 }
 
-export function MediaThumbnail({ media }: { media: MediaFile }) {
-  const [loadedUrl, setLoadedUrl] = useState('');
+/** 照片或影片的縮圖，填滿外層決定的框。 */
+export function MediaThumbnail({ media, large = false, onImageLoad }: {
+  media: MediaFile;
+  /** 放大的那一格直接用原圖，480px 的縮圖放大會糊。 */
+  large?: boolean;
+  onImageLoad?: (image: HTMLImageElement) => void;
+}) {
+  const [readyUrl, setReadyUrl] = useState('');
   const [brokenThumb, setBrokenThumb] = useState('');
-  const thumb = media.thumbnailUrl !== brokenThumb ? media.thumbnailUrl : undefined;
   const [failedUrl, setFailedUrl] = useState('');
-  const isLoaded = loadedUrl === media.url;
-  const handleReady = useCallback(() => setLoadedUrl(media.url), [media.url]);
+  const [duration, setDuration] = useState<number | null>(null);
+  const thumb = !large && media.thumbnailUrl !== brokenThumb ? media.thumbnailUrl : undefined;
+  const source = thumb || media.url;
+  // 只在這張圖第一次出現時決定，載入完成後 seenUrls 變了也不會中途改變效果。
+  const [seenOnMount] = useState(() => seenUrls.has(source));
+  const isReady = readyUrl === media.url;
+  const handleReady = useCallback(() => setReadyUrl(media.url), [media.url]);
+
+  if (failedUrl === media.url) return <BrokenThumbnail type={media.type} />;
+
+  if (media.type === 'image') {
+    const shown = isReady || seenOnMount;
+    return (
+      <img
+        src={source}
+        alt={getMediaName(media.key)}
+        draggable={false}
+        loading="lazy"
+        decoding={seenOnMount ? 'sync' : 'async'}
+        className="thumb-media"
+        data-pending={shown ? undefined : ''}
+        data-develop={isReady && !seenOnMount ? '' : undefined}
+        onLoad={(event) => { seenUrls.add(source); handleReady(); onImageLoad?.(event.currentTarget); }}
+        onError={() => { if (thumb) setBrokenThumb(thumb); else setFailedUrl(media.url); }}
+      />
+    );
+  }
 
   return (
-    <div className="media-frame relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-900">
-      <div
-        className={`pointer-events-none absolute inset-0 bg-surface-800 transition-opacity duration-300 ${isLoaded ? 'opacity-0' : 'opacity-100'
-          }`}
-      />
-      {failedUrl === media.url ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-xs text-surface-400">
-          無法顯示縮圖，點擊查看檔案
-        </div>
-      ) : media.type === 'image' ? (
-        <img
-          src={thumb || media.url}
-          alt={getMediaName(media.key)}
-          draggable={false}
-          loading="lazy"
-          decoding="async"
-          className={`h-full w-full object-cover transition-opacity duration-300 ${isLoaded ? 'opacity-100' : 'opacity-0'
-            }`}
-          onLoad={handleReady}
-          onError={() => { if (thumb) setBrokenThumb(thumb); else { setFailedUrl(media.url); handleReady(); } }}
-        />
-      ) : (
-        <>
-          <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} />
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-            <span className="flex size-12 items-center justify-center rounded-full border border-white/20 bg-surface-950/60 text-white shadow-lg">
-              <svg className="size-6" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
-            </span>
-          </div>
-        </>
-      )}
-      <MediaBadge type={media.type} />
+    <div className="relative h-full w-full">
+      <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} onDuration={setDuration} />
+      {/* 還沒解出畫面前是一張有播放圖示的底，不會是空白的灰格。 */}
+      <div className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-surface-900 text-surface-500 transition-opacity duration-300 ${isReady ? 'opacity-0' : 'opacity-100'}`} aria-hidden>
+        <PlayIcon className="size-8" />
+      </div>
+      <span className="pointer-events-none absolute right-2 bottom-2 z-[2] flex items-center gap-1 rounded-sm bg-black/70 py-0.5 pr-1.5 pl-1 text-xs leading-4 font-medium text-white tabular-nums">
+        <PlayIcon className="size-3.5" />
+        {duration ? formatDuration(duration) : '影片'}
+      </span>
     </div>
   );
 }

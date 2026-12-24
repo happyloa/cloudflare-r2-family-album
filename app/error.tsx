@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 
+import { AlertIcon } from '@/components/media/icons';
+
 type RouteErrorProps = {
   error: Error & { digest?: string };
   reset: () => void;
@@ -19,12 +21,12 @@ export default function RouteError({ error, reset }: RouteErrorProps) {
     <section
       role="alert"
       aria-labelledby="route-error-title"
-      className="mx-auto flex min-h-[420px] max-w-xl items-center justify-center py-10"
+      className="page flex min-h-dvh items-center justify-center py-10"
     >
-      <div className="w-full space-y-5 rounded-3xl border border-red-500/30 bg-surface-900/90 p-8 text-center shadow-2xl">
-        <div className="text-4xl" aria-hidden>⚠️</div>
-        <div className="space-y-2">
-          <h1 id="route-error-title" className="text-xl font-bold text-white">暫時無法顯示相簿</h1>
+      <div className="flex max-w-md flex-col items-center gap-6 text-center">
+        <AlertIcon className="size-11 text-[#f1a7a2]" />
+        <div className="space-y-1.5">
+          <h1 id="route-error-title" className="text-2xl leading-9 font-medium text-surface-50">暫時無法顯示相簿</h1>
           <p className="text-sm leading-6 text-surface-300">
             請稍後再試；若問題持續發生，請重新整理頁面。
           </p>
@@ -33,13 +35,13 @@ export default function RouteError({ error, reset }: RouteErrorProps) {
           <button
             type="button"
             onClick={reset}
-            className="cursor-pointer rounded-full bg-primary-400 px-4 py-2 text-sm font-semibold text-surface-950 transition-colors hover:bg-primary-300"
+            className="btn btn-primary"
           >
             再試一次
           </button>
           <a
             href="/"
-            className="cursor-pointer rounded-full border border-surface-600 px-4 py-2 text-sm font-semibold text-surface-100 transition-colors hover:border-surface-400 hover:bg-surface-800"
+            className="btn btn-quiet"
           >
             回到首頁
           </a>

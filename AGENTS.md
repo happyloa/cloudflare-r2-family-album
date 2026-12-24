@@ -6,7 +6,7 @@
 - 程式在 Workers runtime 執行，不要加入 `next`。Next 相容型別由 `vinext typegen` 與 `vinext/types` 提供，binding 型別由 `wrangler types` 產生，兩者都包含在 `npm run typecheck`。
 - Node 版本依 `.nvmrc`，指令依 `package.json`，環境設定依 `.dev.vars.example`。
 - 沿用 `app/api/`、`lib/r2/`、`lib/upload/`、`components/media/` 的共用流程；限制的數字以程式為準：資料夾與批次在 `lib/constants.ts`，上傳在 `lib/upload/constants.ts`，其餘在各自的模組。
-- 介面維持深色、思源黑體（Noto Sans TC）與以照片為主的攝影集版面，工具列保持精簡。
+- 介面維持深色、思源黑體（Noto Sans TC）與以照片為主的攝影集版面，工具列保持精簡，管理動作集中在底部的管理列。共用樣式與動畫在 `app/globals.css`；新動畫要能在 `prefers-reduced-motion` 時停用，並支援鍵盤操作。
 
 ## R2
 

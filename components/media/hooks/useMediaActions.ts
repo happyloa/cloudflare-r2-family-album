@@ -19,6 +19,8 @@ type UseMediaActionsProps = {
   upsertLocalItems: (items: { files?: MediaFile[]; folders?: FolderItem[]; prefix?: string }) => void;
   currentPrefix: string;
   onTrashChanged?: () => void;
+  /** 這些資料夾的內容可能變了，封面與記住的清單要重讀。 */
+  onContentChanged?: (prefixes: string[]) => void;
 };
 
 // 依 HTTP 狀態碼給出更明確的失敗訊息；401 通常代表管理 session 已逾時。
@@ -55,6 +57,7 @@ export function useMediaActions({
   upsertLocalItems,
   currentPrefix,
   onTrashChanged,
+  onContentChanged,
 }: UseMediaActionsProps) {
   const [renameTarget, setRenameTarget] = useState<MediaTarget | null>(null);
   const refreshListing = () => void loadMedia(currentPrefix, { silent: true });
@@ -130,6 +133,7 @@ export function useMediaActions({
       }
 
       const confirmedRename = readConfirmedRename(await response.json().catch(() => null));
+      onContentChanged?.([renameTarget.isFolder ? renameTarget.key : currentPrefix]);
       // 更新 key 與 URL 後才關閉對話框，避免立即預覽時仍拿到舊網址。
       await loadMedia(currentPrefix, { silent: true });
       setRenameTarget(null);
@@ -185,6 +189,7 @@ export function useMediaActions({
           return false;
         }
         completedCount += chunk.length;
+        onContentChanged?.([currentPrefix, normalizedTargetPrefix, ...chunk.filter((item) => item.isFolder).map((item) => item.key)]);
         onCompleted?.(chunk);
       }
       pushMessage(
@@ -237,6 +242,7 @@ export function useMediaActions({
           await loadMedia(currentPrefix, { silent: true });
           return;
         }
+        onContentChanged?.([currentPrefix, ...items.filter((item) => item.isFolder).map((item) => item.key)]);
       }
       pushMessage(
         fileCount === 0

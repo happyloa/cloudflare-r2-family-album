@@ -40,6 +40,8 @@ export function useMediaDragDrop({
   const moveDraggedItemTo = async (targetPrefix: string) => {
     if (!draggingItem || !isAdmin) return;
     const item = draggingItem;
+    // 放開就收起放置區；來源卡片移走後不會再有 dragend。
+    setDraggingItem(null);
     const sanitizedTarget = sanitizePath(targetPrefix);
 
     // 資料夾不可移動到自己或其子孫
@@ -66,12 +68,10 @@ export function useMediaDragDrop({
     if (!allowed) return;
 
     await handleMove([item], sanitizedTarget);
-
-    setDraggingItem(null);
   };
 
   return {
-    isDragging: Boolean(draggingItem),
+    draggingKey: draggingItem?.key ?? null,
     handleItemDragStart,
     handleItemDragEnd,
     moveDraggedItemTo

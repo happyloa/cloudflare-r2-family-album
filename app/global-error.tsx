@@ -21,8 +21,8 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
         style={{
           margin: 0,
           minHeight: '100vh',
-          background: '#101315',
-          color: '#e8ece9',
+          background: '#0e0d0c',
+          color: '#ebe8e2',
           fontFamily: 'system-ui, sans-serif',
         }}
       >
@@ -39,17 +39,12 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
         >
           <section
             style={{
-              width: 'min(100%, 480px)',
-              border: '1px solid rgba(248, 113, 113, 0.35)',
-              borderRadius: '24px',
-              background: '#191e20',
-              padding: '32px',
+              width: 'min(100%, 420px)',
               textAlign: 'center',
             }}
           >
-            <p aria-hidden style={{ fontSize: '36px', margin: '0 0 12px' }}>⚠️</p>
-            <h1 id="global-error-title" style={{ fontSize: '20px', margin: 0 }}>相簿暫時無法開啟</h1>
-            <p style={{ color: '#c0cacc', lineHeight: 1.6, margin: '12px 0 24px' }}>
+            <h1 id="global-error-title" style={{ fontSize: '24px', fontWeight: 500, lineHeight: 1.5, margin: 0 }}>相簿暫時無法開啟</h1>
+            <p style={{ color: '#bfbab1', lineHeight: 1.6, margin: '12px 0 24px' }}>
               請稍後再試，或重新整理頁面。
             </p>
             <button
@@ -57,13 +52,14 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               onClick={reset}
               style={{
                 border: 0,
-                borderRadius: '999px',
-                background: '#87b4a1',
-                color: '#101315',
+                borderRadius: '10px',
+                background: '#ebe8e2',
+                color: '#0e0d0c',
                 cursor: 'pointer',
                 fontSize: '14px',
-                fontWeight: 700,
-                padding: '10px 18px',
+                fontWeight: 500,
+                minHeight: '44px',
+                padding: '10px 20px',
               }}
             >
               再試一次

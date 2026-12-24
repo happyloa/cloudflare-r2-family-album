@@ -1,14 +1,13 @@
 'use client';
 
-import type { FormEvent } from 'react';
-import { useId, useMemo, useState } from 'react';
-import { getMediaName } from '@/lib/media-name';
-import { getBaseName, sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
-import { MAX_FILE_NAME_LENGTH, MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
-import type { MediaTarget } from './types';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
-import { useBackdropClose } from './hooks/useBackdropClose';
-import { useFocusTrap } from './hooks/useFocusTrap';
+import { MAX_FILE_NAME_LENGTH, MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
+import { getMediaName } from '@/lib/media-name';
+import { getBaseName, isPeriodOnlyPathSegment, sanitizeName } from '@/lib/path';
+import { Dialog, DialogHeader, Spinner } from './Dialog';
+import { usePresence } from './hooks/usePresence';
+import type { MediaTarget } from './types';
 
 type RenameModalProps = {
   target: MediaTarget | null;
@@ -16,192 +15,105 @@ type RenameModalProps = {
   onConfirm: (newName: string) => Promise<void>;
 };
 
-/** 呼叫端以 target 的 key 當作 React key，換對象時整個重新掛載，輸入內容不會沿用。 */
-export function RenameModal({
-  target,
-  onCancel,
-  onConfirm
-}: RenameModalProps) {
-  const formRef = useFocusTrap<HTMLFormElement>(Boolean(target), {
-    onEscape: () => { if (!isSubmitting) onCancel(); }
-  });
+export function RenameModal({ target, ...props }: RenameModalProps) {
+  const { shown, closing } = usePresence(target);
+  // 以 key 區分對象，換項目時整個重新掛載，輸入內容不會沿用。
+  return shown ? <RenameForm key={shown.key} target={shown} closing={closing} {...props} /> : null;
+}
 
-  const currentName = useMemo(() => {
-    if (!target) return '';
-    return target.isFolder ? getBaseName(target.key) : getMediaName(target.key);
-  }, [target]);
+function splitName(target: MediaTarget) {
+  const currentName = target.isFolder ? getBaseName(target.key) : getMediaName(target.key);
+  const extensionIndex = target.isFolder ? -1 : currentName.lastIndexOf('.');
+  return extensionIndex > -1
+    ? { currentName, baseName: currentName.slice(0, extensionIndex), extension: currentName.slice(extensionIndex) }
+    : { currentName, baseName: currentName, extension: '' };
+}
 
-  const { baseName, extension } = useMemo(() => {
-    if (!target) return { baseName: '', extension: '' };
-    const extensionIndex = target.isFolder ? -1 : currentName.lastIndexOf('.');
-    if (extensionIndex > -1) {
-      return { baseName: currentName.slice(0, extensionIndex), extension: currentName.slice(extensionIndex) };
-    }
-    return { baseName: currentName, extension: '' };
-  }, [currentName, target]);
+function validate(sanitized: string, target: MediaTarget, extension: string) {
+  if (!sanitized) return '名稱不能為空';
+  if (target.isFolder && sanitized.length > MAX_FOLDER_NAME_LENGTH) return `資料夾名稱最多 ${MAX_FOLDER_NAME_LENGTH} 個字`;
+  if (isPeriodOnlyPathSegment(sanitized) || (!target.isFolder && sanitized.length + extension.length > MAX_FILE_NAME_LENGTH)) {
+    return `請輸入有效的名稱，檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元。`;
+  }
+  return '';
+}
 
+function RenameForm({ target, closing, onCancel, onConfirm }: RenameModalProps & { target: MediaTarget; closing: boolean }) {
+  const { currentName, baseName, extension } = splitName(target);
   const [inputValue, setInputValue] = useState(baseName);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const inputId = useId();
-  const rulesId = useId();
-  const resultId = useId();
+  const hintId = useId();
   const errorId = useId();
-  const helperId = useId();
-  const backdrop = useBackdropClose();
 
-  const { errorMessage, helperMessage, sanitizedName } = useMemo(() => {
-    if (!target) return { errorMessage: '', helperMessage: '', sanitizedName: '' };
-    const sanitized = sanitizeName(inputValue.trim());
-    if (!sanitized) {
-      return { errorMessage: '名稱不能為空', helperMessage: '', sanitizedName: sanitized };
-    }
-    if (target.isFolder && sanitized.length > MAX_FOLDER_NAME_LENGTH) {
-      return { errorMessage: `資料夾名稱最多 ${MAX_FOLDER_NAME_LENGTH} 個字`, helperMessage: '', sanitizedName: sanitized };
-    }
-    if (isPeriodOnlyPathSegment(sanitized) || (!target.isFolder && sanitized.length + extension.length > MAX_FILE_NAME_LENGTH)) {
-      return { errorMessage: `請輸入有效的名稱，檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元。`, helperMessage: '', sanitizedName: sanitized };
-    }
-    if (sanitized === baseName) {
-      return { errorMessage: '名稱未變更', helperMessage: '', sanitizedName: sanitized };
-    }
-    return { errorMessage: '', helperMessage: '套用後名稱會自動移除特殊字元', sanitizedName: sanitized };
-  }, [target, inputValue, baseName, extension]);
+  const sanitized = sanitizeName(inputValue);
+  const error = validate(sanitized, target, extension);
+  // 名稱沒變時只停用按鈕，不當成錯誤：對話框一打開就是這個狀態。
+  const disabled = Boolean(error) || sanitized === baseName || submitting;
+  const cleaned = !error && sanitized !== inputValue.trim();
 
-  if (!target) return null;
-
-  const finalName = sanitizedName ? `${sanitizedName}${extension}` : '';
-  const confirmDisabled = Boolean(errorMessage) || isSubmitting;
-  const inputDescription = [
-    rulesId,
-    finalName ? resultId : '',
-    errorMessage ? errorId : helperMessage ? helperId : ''
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const handleCancel = () => {
-    if (!isSubmitting) onCancel();
-  };
+  useEffect(() => { inputRef.current?.select(); }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (confirmDisabled) return;
-    setIsSubmitting(true);
+    if (disabled) return;
+    setSubmitting(true);
     try {
-      await onConfirm(finalName);
+      await onConfirm(`${sanitized}${extension}`);
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex min-h-screen w-screen items-center justify-center bg-surface-950/90 p-4 backdrop-blur-md animate-modal-backdrop-in"
-      onMouseDown={backdrop.onMouseDown}
-      onClick={(event) => {
-        if (backdrop.isBackdropClick(event)) handleCancel();
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      aria-busy={isSubmitting}
-    >
-      <div
-        className="max-h-[calc(100dvh-2rem)] w-[min(560px,92vw)] overflow-y-auto rounded-3xl border border-surface-700/50 bg-surface-900/95 shadow-2xl animate-modal-content-in"
-      >
-        <div className="border-b border-surface-800 px-5 py-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary-400">管理操作</p>
-          <h3 id={titleId} className="mt-2 text-lg font-semibold text-white">
-            重新命名
-          </h3>
-          <p id={descriptionId} className="mt-1 break-all text-sm text-surface-400">
-            對象：{currentName || target.key}
-          </p>
-        </div>
-
-        <form ref={formRef} className="space-y-4 px-5 py-4" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-surface-200" htmlFor={inputId}>
-              新名稱
-            </label>
+    <Dialog closing={closing} busy={submitting} placement="top" size="md" labelledBy={titleId} describedBy={descriptionId} onClose={onCancel}>
+      <form className="space-y-5" onSubmit={handleSubmit}>
+        <DialogHeader titleId={titleId} descriptionId={descriptionId} title="重新命名">
+          <span className="break-all">{currentName || target.key}</span>
+        </DialogHeader>
+        <div className="space-y-2">
+          <label className="text-sm font-medium text-surface-200" htmlFor={inputId}>新名稱</label>
+          <div className="relative flex items-center">
             <input
+              ref={inputRef}
               id={inputId}
               name="newName"
-              className="w-full rounded-2xl border border-surface-700 bg-surface-900/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 read-only:cursor-not-allowed read-only:opacity-60"
+              className="field"
+              style={extension ? { paddingRight: `${extension.length + 2.5}ch` } : undefined}
               inputMode="text"
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
-              readOnly={isSubmitting}
-              aria-invalid={Boolean(errorMessage)}
-              aria-describedby={inputDescription}
+              readOnly={submitting}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : hintId}
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}
-              placeholder="輸入新的檔案或資料夾名稱（支援表情符號）"
             />
-            {finalName ? (
-              <p id={resultId} className="break-all text-xs text-surface-500">
-                完成後名稱：{finalName}
-              </p>
-            ) : null}
+            {extension ? <span className="pointer-events-none absolute right-4 text-sm text-surface-400" aria-hidden>{extension}</span> : null}
           </div>
-
-          <ul id={rulesId} className="space-y-1 rounded-2xl border border-surface-700/50 bg-surface-950/40 px-4 py-3 text-xs text-surface-500">
-            <li>會自動移除特殊字元：{'<>:"/\\|?*'}</li>
-            {target.isFolder ? <li>資料夾名稱最多 {MAX_FOLDER_NAME_LENGTH} 個字</li> : null}
-          </ul>
-
-          {errorMessage ? (
-            <p id={errorId} role="alert" className="text-sm text-red-300">
-              {errorMessage}
+          {error ? (
+            <p id={errorId} role="alert" className="text-sm text-red-300">{error}</p>
+          ) : (
+            <p id={hintId} className="text-xs leading-relaxed break-all text-surface-400">
+              {submitting
+                ? '正在處理，內容較多時需要幾秒。'
+                : cleaned
+                  ? `儲存為「${sanitized}${extension}」`
+                  : <>不能使用 {'< > : " / \\ | ? *'}{target.isFolder ? `，最多 ${MAX_FOLDER_NAME_LENGTH} 個字` : `，副檔名 ${extension || '（無）'} 不變`}</>}
             </p>
-          ) : null}
-          {!errorMessage && helperMessage ? (
-            <p id={helperId} className="text-sm text-primary-300">
-              {helperMessage}
-            </p>
-          ) : null}
-
-          {isSubmitting ? (
-            <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-2xl border border-primary-500/40 bg-primary-500/10 px-4 py-3 text-sm text-primary-200">
-              <span
-                className="h-4 w-4 animate-spin rounded-full border-2 border-primary-300/70 border-t-transparent"
-                aria-hidden="true"
-              />
-              <span>正在處理中，若內容較多可能需要數秒...</span>
-            </div>
-          ) : null}
-
-          <div className="flex flex-col gap-3 border-t border-surface-800 pt-4 sm:flex-row sm:justify-end">
-            <button
-              className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              type="button"
-              onClick={handleCancel}
-              disabled={isSubmitting}
-            >
-              取消
-            </button>
-            <button
-              className="rounded-full bg-primary-700 px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              type="submit"
-              disabled={confirmDisabled}
-            >
-              <span className="flex items-center justify-center gap-2">
-                {isSubmitting ? (
-                  <span
-                    className="h-4 w-4 animate-spin rounded-full border-2 border-primary-100/70 border-t-transparent"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span>確認</span>
-              </span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          )}
+        </div>
+        <div className="dialog-actions">
+          <button className="btn btn-quiet" type="button" onClick={onCancel} disabled={submitting}>取消</button>
+          <button className="btn btn-primary" type="submit" disabled={disabled}>
+            {submitting ? <Spinner /> : null}確認
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

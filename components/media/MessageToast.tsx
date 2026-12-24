@@ -1,25 +1,26 @@
 'use client';
 
+import { usePresence } from './hooks/usePresence';
+import { AlertIcon, CheckIcon, InfoIcon } from './icons';
 import { MessageTone } from './types';
 
-const toneStyles: Record<MessageTone, string> = {
-  info: 'border-primary-500/40 bg-surface-950/90 text-primary-50 shadow-lg shadow-primary-500/10',
-  success: 'border-green-500/50 bg-green-950/70 text-green-50 shadow-lg shadow-green-500/20',
-  error: 'border-red-500/50 bg-red-950/70 text-red-50 shadow-lg shadow-red-500/20'
-};
+const TONES = {
+  info: { Icon: InfoIcon, color: 'text-surface-300' },
+  success: { Icon: CheckIcon, color: 'text-primary-300' },
+  error: { Icon: AlertIcon, color: 'text-[#f1a7a2]' }
+} satisfies Record<MessageTone, unknown>;
 
+/** 提示訊息，疊在所有對話框上面，但點擊會穿過去，不擋住底下的按鈕。 */
 export function MessageToast({ message, tone }: { message: string; tone: MessageTone }) {
-  if (!message) return null;
+  const { shown, closing } = usePresence(message || null, 180);
+  if (!shown) return null;
+  const { Icon, color } = TONES[tone];
 
   return (
-    <div className="pointer-events-none fixed right-4 top-4 z-[80] flex flex-col gap-3 sm:right-6 sm:top-6">
-      <div
-        className={`w-72 rounded-2xl border px-4 py-3 text-sm font-semibold backdrop-blur-sm animate-toast-slide-in ${toneStyles[tone]}`}
-        role="status"
-        aria-live="assertive"
-      >
-        <span className="block text-xs uppercase tracking-[0.12em] text-surface-400">即時提醒</span>
-        <span className="block text-base leading-relaxed text-white">{message}</span>
+    <div className="toast-area">
+      <div key={shown} className="toast" data-closing={closing || undefined} role="status" aria-live="assertive">
+        <Icon className={`mt-px size-5 shrink-0 ${color}`} />
+        <span className="min-w-0 break-words">{shown}</span>
       </div>
     </div>
   );
