@@ -60,8 +60,10 @@ async function isPasswordCheck(request: Request): Promise<boolean> {
 
 export function needsMutationCoordinator(request: Request): boolean {
   if (isWriteRequest(request)) return true;
-  // The router merges repeated slashes, so compare the path the way it will be routed.
-  const pathname = new URL(request.url).pathname.replace(/\/{2,}/g, '/');
+  // The router decodes the path and merges repeated slashes, so compare it the way it will be routed.
+  let pathname = new URL(request.url).pathname;
+  try { pathname = decodeURIComponent(pathname); } catch { /* The router answers 400 to a malformed path. */ }
+  pathname = pathname.replace(/\/{2,}/g, '/');
   // Every API read except public browsing is authenticated. Keep auth state and the usage cache with writes.
   return pathname.startsWith('/api/') && !/^\/api\/media\/?$/.test(pathname);
 }

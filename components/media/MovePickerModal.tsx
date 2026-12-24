@@ -5,7 +5,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useBackdropClose } from './hooks/useBackdropClose';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { getDepth, getPathTrail } from '@/lib/path';
-import { FolderItem, MediaResponse, MediaTarget } from './types';
+import { fetchListingPage } from './listing';
+import { FolderItem, MediaTarget } from './types';
 
 
 const FOLDER_PAGE_SIZE = 100;
@@ -63,38 +64,39 @@ export function MovePickerModal({
     [items]
   );
 
-  const loadFolders = useCallback(async (prefix: string, cursor?: string) => {
-    const append = Boolean(cursor);
-    if (append && (loadingMoreRef.current || loadedPrefixRef.current !== prefix)) return;
+  // 子資料夾的排序可能在照片之後，所以一路載完所有分頁，第一頁到了就先顯示。
+  // 中途失敗時保留已載入的資料夾，由「再試一次」從同一個位置接續。
+  const loadFolders = useCallback(async (prefix: string, startCursor: string | null = null) => {
+    if (startCursor && (loadingMoreRef.current || loadedPrefixRef.current !== prefix)) return;
     const version = ++requestVersionRef.current;
     requestControllerRef.current?.abort();
     const controller = new AbortController();
     requestControllerRef.current = controller;
     loadedPrefixRef.current = prefix;
-    loadingMoreRef.current = append;
+    loadingMoreRef.current = Boolean(startCursor);
     setLoadError(null);
-    setLoadingMore(append);
-    if (!append) {
+    setLoadingMore(Boolean(startCursor));
+    if (!startCursor) {
       setLoading(true);
       setFolders([]);
       setNextCursor(null);
     }
 
-    const params = new URLSearchParams({ prefix, limit: String(FOLDER_PAGE_SIZE) });
-    if (cursor) params.set('cursor', cursor);
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    let cursor = startCursor;
     try {
-      const response = await fetch(`/api/media?${params}`, { signal: controller.signal });
-      if (!response.ok) throw new Error('Failed to load destination folders');
-      const data = await response.json() as MediaResponse;
-      if (version !== requestVersionRef.current) return;
-      if (cursor && data.nextCursor === cursor) throw new Error('Repeated destination cursor');
-      setFolders(current => mergeFolders(append ? current : [], data.folders ?? []));
-      setNextCursor(data.nextCursor ?? null);
+      do {
+        const data = await fetchListingPage({ prefix, cursor, limit: FOLDER_PAGE_SIZE, controller });
+        if (version !== requestVersionRef.current) return;
+        cursor = data.nextCursor ?? null;
+        setFolders(current => mergeFolders(current, data.folders ?? []));
+        setNextCursor(cursor);
+        loadingMoreRef.current = Boolean(cursor);
+        setLoading(false);
+        setLoadingMore(Boolean(cursor));
+      } while (cursor);
     } catch {
       if (version === requestVersionRef.current) setLoadError('無法載入目的地資料夾，請檢查連線後再試一次。');
     } finally {
-      window.clearTimeout(timeout);
       if (version === requestVersionRef.current) {
         requestControllerRef.current = null;
         loadingMoreRef.current = false;
@@ -253,7 +255,7 @@ export function MovePickerModal({
             <>
               {folders.length === 0 ? (
             <p className="py-10 text-center text-sm text-surface-500">
-                  {nextCursor ? '目前載入的項目裡沒有資料夾，請按「載入更多」繼續找。' : '此資料夾沒有子資料夾'}
+                  {nextCursor ? '目前載入的項目裡沒有資料夾，仍在載入剩餘項目。' : '此資料夾沒有子資料夾'}
                 </p>
           ) : (
             folders.map((folder) => {

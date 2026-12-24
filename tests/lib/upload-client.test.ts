@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { needsLocationWarning, prepareUploadFiles, uploadFiles } from '@/lib/upload/client';
+import { fetchUploadLimits, needsLocationWarning, prepareUploadFiles, uploadFiles } from '@/lib/upload/client';
+import { isAllowedMediaMime, UPLOAD_INPUT_ACCEPT } from '@/lib/upload/constants';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,6 +26,18 @@ it('preserves animated formats instead of converting their first frame into a st
   expect(sentFile().type).toBe('image/gif'); expect(sentFile().size).toBe(file.size);
 });
 
+it('explains an expired session when the upload limits are refused', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))); const onUnauthorized = vi.fn();
+  await expect(fetchUploadLimits('session.old', onUnauthorized)).rejects.toThrow('管理模式已逾時');
+  expect(onUnauthorized).toHaveBeenCalledOnce();
+});
+
+it('leaves HEIC out of the file picker so iOS converts it, while still accepting dropped HEIC files', () => {
+  expect(UPLOAD_INPUT_ACCEPT).not.toMatch(/hei[cf]/);
+  expect(UPLOAD_INPUT_ACCEPT).toContain('image/jpeg');
+  expect(isAllowedMediaMime('image/heic')).toBe(true);
+});
+
 it('invalidates management mode when the upload endpoint rejects the current password', async () => {
   captureUpload(401); const onUnauthorized = vi.fn();
   const response = await uploadFiles({ files: [new File(['test'], 'photo.png', { type: 'image/png' })], path: '', onUnauthorized });
@@ -36,7 +49,7 @@ it('releases decoded JPEG memory when compression cannot obtain a canvas context
   vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1920, height: 1080, close }));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   const file = new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
-  await expect(prepareUploadFiles([file])).rejects.toThrow('無法移除');
+  await expect(prepareUploadFiles([file])).rejects.toThrow('「photo.jpg」無法移除');
   expect(close).toHaveBeenCalledOnce();
 });
 

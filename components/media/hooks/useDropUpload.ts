@@ -96,8 +96,8 @@ export function useDropUpload({
         let limits: UploadLimits;
         try {
           limits = await fetchUploadLimits(adminTokenRef.current, clearAdminSession);
-        } catch {
-          pushMessage('無法取得目前上傳限制，請稍後再試。', 'error');
+        } catch (error) {
+          pushMessage(error instanceof UploadRequestError ? error.message : '無法取得目前上傳限制，請稍後再試。', 'error');
           return;
         }
 

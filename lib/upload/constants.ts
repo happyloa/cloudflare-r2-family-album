@@ -38,7 +38,9 @@ export const DEFAULT_UPLOAD_LIMITS: UploadLimits = {
   maxVideoSizeMB: DEFAULT_MAX_VIDEO_SIZE_MB,
 };
 
-export const UPLOAD_INPUT_ACCEPT = ALLOWED_MEDIA_MIME_TYPES.join(',');
+// 選檔時不列 HEIC：iOS 會依 accept 把照片轉成 JPEG，其他家人的瀏覽器才看得到，也會走壓縮與移除拍攝資訊的流程。
+// 伺服器與拖曳上傳仍接受 HEIC 原檔。
+export const UPLOAD_INPUT_ACCEPT = ALLOWED_MEDIA_MIME_TYPES.filter((type) => type !== 'image/heic' && type !== 'image/heif').join(',');
 
 export function isAllowedMediaMime(value: string | undefined): value is AllowedMediaMime {
   return Boolean(

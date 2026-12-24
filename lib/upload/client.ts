@@ -49,7 +49,7 @@ async function compressImage(file: File): Promise<File> {
     const compressedName = blob.type === 'image/webp' ? file.name.replace(/\.[^.]+$/, '.webp') : file.name;
     return new File([blob], compressedName, { type: blob.type });
   } catch {
-    throw new UploadRequestError('無法移除 JPEG 拍攝資訊，已取消這批上傳。請先轉檔再試。');
+    throw new UploadRequestError(`「${file.name}」無法移除拍攝資訊，已取消這批上傳。請移除這個檔案，或轉檔後再試。`);
   } finally {
     image?.close();
     // Safari 對 canvas 總記憶體有上限，用完把尺寸歸零才會立刻釋放。
@@ -189,8 +189,11 @@ export async function fetchUploadLimits(adminToken: string, onUnauthorized?: () 
     : null;
 
   if (!response.ok || !isUploadLimits(limits)) {
-    if (response.status === 401) onUnauthorized?.();
-    throw new Error('無法取得上傳限制');
+    if (response.status === 401) {
+      onUnauthorized?.();
+      throw new UploadRequestError('管理模式已逾時，請重新輸入密碼後再試一次。');
+    }
+    throw new UploadRequestError('無法取得目前上傳限制，請稍後再試。');
   }
   return limits;
 }
