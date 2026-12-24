@@ -8,7 +8,7 @@ export type SelectionId = string;
 export const makeSelectionId = (key: string, isFolder: boolean): SelectionId =>
   `${isFolder ? 'd' : 'f'}::${key}`;
 
-const parseSelectionId = (id: SelectionId) => ({ key: id.slice(3), isFolder: id.startsWith('d::') });
+const parseSelectionId = (id: SelectionId) => ({ key: id.slice(3), isFolder: id.startsWith('d') });
 
 export type ClickModifiers = {
   ctrlKey?: boolean;
