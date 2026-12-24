@@ -3,6 +3,7 @@ import { getMediaName } from '@/lib/media-name';
 
 import { sanitizePath } from '@/lib/path';
 import { fetchListingPage, ListingHttpError } from '../listing';
+import { PREVIEW_ENTRY_KEY } from './useMediaPreview';
 import { FolderItem, MediaFile, MediaTarget, MessageTone } from '../types';
 
 type FilterOption = 'all' | 'image' | 'video';
@@ -52,7 +53,9 @@ function syncFolderInUrl(prefix: string) {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (prefix) url.searchParams.set('folder', prefix); else url.searchParams.delete('folder');
-  window.history.pushState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  // 沿用框架寫在 state 裡的資料，但資料夾的紀錄不能帶著預覽的標記。
+  const state = { ...window.history.state, [PREVIEW_ENTRY_KEY]: false };
+  window.history.pushState(state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
 type UseMediaDataProps = {

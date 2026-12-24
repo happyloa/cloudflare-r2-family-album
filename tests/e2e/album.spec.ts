@@ -217,6 +217,47 @@ test('back closes the preview first, and folders open at the top', async ({ page
   await expect(folder).toBeVisible();
 });
 
+test('one back leaves the folder after a reload or forward lands on a closed preview', async ({ page }) => {
+  const state = await fixture(page);
+  for (let index = 0; index < 30; index++) state.files.set(`2025旅行/p${index}.jpg`, photo(`2025旅行/p${index}.jpg`));
+  await page.goto('/');
+  const folder = page.getByRole('button', { name: '開啟資料夾 2025旅行', exact: true });
+  const item = page.getByRole('button', { name: '預覽媒體 p5.jpg', exact: true });
+  const dialog = page.getByRole('dialog');
+  const isPreviewEntry = () => page.evaluate(() => Boolean(window.history.state?.albumPreview));
+
+  await folder.click();
+  await item.click(); await expect(dialog).toBeVisible();
+  expect(await isPreviewEntry()).toBe(true);
+  await page.reload();
+  await expect(item).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(isPreviewEntry).toBe(false);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/folder=/);
+  await expect(folder).toBeVisible();
+
+  await folder.click();
+  await item.click(); await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  await expect.poll(isPreviewEntry).toBe(false);
+  await page.evaluate(() => {
+    const visits: boolean[] = [];
+    window.addEventListener('popstate', event => visits.push(Boolean(event.state?.albumPreview)));
+    Object.assign(window, { visits });
+    window.history.forward();
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { visits: boolean[] }).visits)).toEqual([true, false]);
+  await expect(item).toBeVisible();
+  // The preview still opens and closes normally afterwards.
+  await item.click(); await expect(dialog).toBeVisible();
+  await page.goBack(); await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/folder=/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/folder=/);
+  await expect(folder).toBeVisible();
+});
+
 test('video thumbnails request media only when approaching the viewport', async ({ page }) => {
   const state = await fixture(page);
   state.files.clear();
