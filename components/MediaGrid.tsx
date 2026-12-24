@@ -43,6 +43,7 @@ import { PasswordPromptModal } from './media/PasswordPromptModal';
 import { RenameModal } from './media/RenameModal';
 import { TrashPanel } from './media/TrashPanel';
 import { DropHint, UploadCard } from './media/UploadOverlays';
+import { isHeic } from '@/lib/media-name';
 import { getBaseName, getDepth, getParentPath, getPathTrail } from '@/lib/path';
 import { MediaFile, MediaTarget } from './media/types';
 
@@ -53,7 +54,7 @@ const ROOT_LABEL = '全部相簿';
 function newestImage(files: MediaFile[]) {
   let newest: MediaFile | undefined;
   for (const file of files) {
-    if (file.type === 'image' && (!newest || (file.lastModified ?? '') > (newest.lastModified ?? ''))) newest = file;
+    if (file.type === 'image' && !isHeic(file.key) && (!newest || (file.lastModified ?? '') > (newest.lastModified ?? ''))) newest = file;
   }
   return newest?.key;
 }
@@ -98,6 +99,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   const [compact, setCompact] = useDensity();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const mediaRef = useRef<HTMLDivElement>(null);
   const handleContentChanged = useCallback((prefixes: string[]) => {
     forgetListings();
     forgetFolderCovers(prefixes);
@@ -110,7 +112,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   const usage = useBucketUsage(isAdmin, authorizedFetch);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashRevision, setTrashRevision] = useState(0);
-  const refreshTrash = () => { setTrashRevision(value => value + 1); handleContentChanged(folders.map(folder => folder.key)); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
+  const refreshTrash = (prefixes: string[]) => { setTrashRevision(value => value + 1); handleContentChanged(prefixes); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
   useEffect(() => { if (!isAdmin) setTrashOpen(false); }, [isAdmin]);
 
   const {
@@ -342,6 +344,11 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
       onCompactChange={(value) => withTileTransition(() => setCompact(value))}
     />
   );
+  const showMedia = () => {
+    mediaRef.current?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    // 焦點一起過去，下一次 Tab 才會從照片開始。
+    mediaRef.current?.focus({ preventScroll: true });
+  };
   const finishDrag = () => { internalDragRef.current = false; };
   const pickUpload = () => uploadInputRef.current?.click();
 
@@ -414,7 +421,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
               </span>
             ))}
             {folders.length > 0 && files.length > 0 ? (
-              <button type="button" className="link-btn" onClick={() => document.getElementById('album-media')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}>
+              <button type="button" className="link-btn -my-2.5 min-h-11" onClick={showMedia}>
                 看照片
               </button>
             ) : null}
@@ -468,7 +475,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
               {hasSearchQuery && hasItems && !hasSearchResults ? (
                 <div className="flex flex-col items-center gap-4 py-12 text-center text-sm leading-6 text-surface-300">
                   <p role="status">{hasMore ? `目前已載入的項目沒有符合「${searchQuery.trim()}」的結果。` : `找不到符合「${searchQuery.trim()}」的資料夾或媒體檔。`}</p>
-                  <button type="button" className="btn btn-quiet" onClick={() => setSearchQuery('')}>顯示全部項目</button>
+                  <button type="button" className="btn btn-quiet" onClick={() => { setSearchQuery(''); setFilter('all'); }}>顯示全部項目</button>
                 </div>
               ) : null}
 
@@ -499,8 +506,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 onContextMenu={openMenu}
               />
 
-              {filterVisible && (!hasSearchQuery || hasSearchResults) ? (
-                <div id="album-media" className="scroll-mt-16">
+              {filterVisible && (!hasSearchQuery || filteredFiles.length > 0 || (hasSearchResults && filter !== 'all')) ? (
+                <div ref={mediaRef} tabIndex={-1} className="scroll-mt-16 outline-none">
                   <MediaSection
                     allFilesCount={files.length}
                     showSearchEmpty={hasSearchResults}
@@ -544,7 +551,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         </div>
       </div>
 
-      <BackToTop raised={isAdmin} />
+      <BackToTop raised={isAdmin} headingRef={headingRef} />
 
       <TrashPanel open={trashOpen && isAdmin} revision={trashRevision} authorizedFetch={authorizedFetch} onClose={() => setTrashOpen(false)} onChanged={refreshTrash} confirm={confirm} />
 

@@ -62,7 +62,6 @@ export function AdminDock({
   const [menuOpen, setMenuOpen] = useState(false);
   const { shown: menuShown, closing: menuClosing } = usePresence(menuOpen || null, 130);
   const menuRef = useFocusTrap<HTMLDivElement>(menuOpen, { onEscape: () => setMenuOpen(false) });
-  const areaRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const selecting = selectedCount > 0;
@@ -71,11 +70,13 @@ export function AdminDock({
   useEffect(() => {
     if (!menuOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (!areaRef.current?.contains(event.target as Node)) setMenuOpen(false);
+      const target = event.target as Node;
+      // 「新增」自己會切換開關，不能先在這裡關掉。
+      if (!menuRef.current?.contains(target) && !addRef.current?.contains(target)) setMenuOpen(false);
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [menuOpen]);
+  }, [menuOpen, menuRef]);
 
   // 登入後管理入口消失，選取結束後批次按鈕也會消失；焦點沒有著落時交給「新增」。
   useEffect(() => {
@@ -89,7 +90,7 @@ export function AdminDock({
   const choose = (action: () => void) => () => { setMenuOpen(false); action(); };
 
   return (
-    <div ref={areaRef} className="dock-area">
+    <div className="dock-area">
       <div className="dock">
         {selecting ? (
           <div key="selection" className="dock-face" role="toolbar" aria-label="已選取項目的操作">
@@ -97,7 +98,7 @@ export function AdminDock({
             <span aria-live="polite" className="px-1 text-sm font-medium whitespace-nowrap text-surface-50 tabular-nums"><span className="max-sm:sr-only">已選取 </span>{selectedCount} 項</span>
             <span className="mx-1 hidden h-5 w-px bg-hairline sm:block" aria-hidden />
             <button type="button" className="dock-btn px-2.5! sm:px-3!" onClick={onSelectAll} disabled={!canSelectAll} hidden={!canSelectAll}>全選</button>
-            <button type="button" className="dock-btn hidden sm:inline-flex" onClick={onRenameSelected} hidden={selectedCount !== 1}><PencilIcon className="size-[1.125rem]" />改名</button>
+            <button type="button" className="dock-btn max-sm:hidden!" onClick={onRenameSelected} hidden={selectedCount !== 1}><PencilIcon className="size-[1.125rem]" />改名</button>
             <button type="button" className="dock-btn px-2.5! sm:px-3!" onClick={onMoveSelected}><MoveIcon className="size-[1.125rem]" />移動</button>
             <button type="button" className="dock-btn px-2.5! sm:px-3!" data-tone="danger" onClick={onDeleteSelected}><TrashIcon className="size-[1.125rem]" />刪除</button>
           </div>

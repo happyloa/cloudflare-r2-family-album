@@ -75,7 +75,7 @@ function RenameForm({ target, closing, onCancel, onConfirm }: RenameModalProps &
           <span className="break-all">{currentName || target.key}</span>
         </DialogHeader>
         <div className="space-y-2">
-          <label className="text-sm font-medium text-surface-200" htmlFor={inputId}>新名稱</label>
+          <label className="block text-sm font-medium text-surface-200" htmlFor={inputId}>新名稱</label>
           <div className="relative flex items-center">
             <input
               ref={inputRef}

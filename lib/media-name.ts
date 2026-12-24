@@ -17,6 +17,9 @@ export function getMediaName(key: string) {
   return getBaseName(key).replace(UPLOAD_ID_PREFIX, '');
 }
 
+/** 多數瀏覽器無法顯示 HEIC，不要拿來當放大的主圖。 */
+export const isHeic = (key: string) => /\.hei[cf]$/i.test(key);
+
 const CAMERA_NAME = /^(?:(?:IMG|DSC[FN]?|VID|PXL|MVIMG|MVI|MOV|GOPR|WP|FB_IMG|LINE(?:_ALBUM|_MOVIE)?|received|Screenshots?|Screen Recording|signal|image|video|photo)[\s_-]*)*[\d\s_.()~-]*$/i;
 const RANDOM_NAME = /^(?=.*\d)[\da-f]{8}(?:-?[\da-f]{4}){3}-?[\da-f]{12}$/i;
 

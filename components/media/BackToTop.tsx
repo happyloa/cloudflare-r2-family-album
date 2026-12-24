@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 
 import { ArrowUpIcon } from './icons';
 import { prefersReducedMotion } from './motion';
 
 /** 往下捲超過兩個畫面後出現。 */
-export function BackToTop({ raised }: { raised: boolean }) {
+export function BackToTop({ raised, headingRef }: { raised: boolean; headingRef: RefObject<HTMLElement | null> }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const update = () => setVisible(window.scrollY > window.innerHeight * 2);
@@ -18,7 +18,11 @@ export function BackToTop({ raised }: { raised: boolean }) {
   return (
     <button
       type="button"
-      onClick={() => window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })}
+      onClick={() => {
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        // 按鈕捲上去後會消失，焦點跟著回到標題，鍵盤才能從頭開始。
+        headingRef.current?.focus({ preventScroll: true });
+      }}
       aria-label="回到頂端"
       title="回到頂端"
       inert={!visible}

@@ -2,7 +2,7 @@
 
 import type { DragEvent, ReactNode } from 'react';
 
-import { getMediaName, isGeneratedName } from '@/lib/media-name';
+import { getMediaName, isGeneratedName, isHeic } from '@/lib/media-name';
 import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import type { FilterOption } from './hooks/useMediaData';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
@@ -60,7 +60,7 @@ export function MediaSection({
   if (!allFilesCount) return null;
 
   const featuredKey = !isAdmin && !isFiltered && !compact && files.length >= FEATURE_MIN_FILES
-    ? files.slice(0, FEATURE_WINDOW).find((file) => file.type === 'image')?.key
+    ? files.slice(0, FEATURE_WINDOW).find((file) => file.type === 'image' && !isHeic(file.key))?.key
     : undefined;
 
   // 管理時要對照完整檔名；一般瀏覽只顯示自己取的名字，搜尋時則說明為什麼會出現在結果裡。
@@ -73,10 +73,10 @@ export function MediaSection({
   return (
     <section aria-labelledby="media-section-title" className="space-y-3.5">
       {controls ? (
-        <div className="flex min-h-11 items-center gap-3">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-3">
           <h2 id="media-section-title" className="text-[15px] leading-6 font-medium whitespace-nowrap text-surface-100">照片與影片</h2>
           <span className="mr-auto text-[13px] leading-5 text-surface-400 tabular-nums">{files.length}</span>
-          {controls}
+          <div className="flex items-center gap-3 max-[359px]:w-full max-[359px]:justify-between">{controls}</div>
         </div>
       ) : <h2 id="media-section-title" className="sr-only">照片與影片</h2>}
 

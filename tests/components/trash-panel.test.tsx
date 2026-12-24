@@ -13,7 +13,7 @@ it.each([
   const files = new Map<string, TrashMedia>(Array.from({ length: 13 }, (_, index) => {
     const key = `trash/${index}.jpg`;
     return [key, {
-      key, originalKey: `photo-${index}.jpg`, url: `/test-media/${index}.jpg`, type: 'image',
+      key, originalKey: `${index % 2 ? '2025旅行/' : ''}photo-${index}.jpg`, url: `/test-media/${index}.jpg`, type: 'image',
       trashedAt: '2026-10-18T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z',
     }];
   }));
@@ -33,7 +33,7 @@ it.each([
   function Album() {
     const [revision, setRevision] = useState(0);
     return <TrashPanel open revision={revision} authorizedFetch={authorizedFetch} onClose={vi.fn()} confirm={confirm}
-      onChanged={() => { onChanged(); setRevision(value => value + 1); }} />;
+      onChanged={(prefixes) => { onChanged(prefixes); setRevision(value => value + 1); }} />;
   }
   render(<Album />);
   await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(13));
@@ -41,6 +41,8 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: label }));
 
   await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  // 帶出原本所在的資料夾，相簿封面才會跟著更新。
+  expect(onChanged.mock.calls[0]![0].toSorted()).toEqual(['', '2025旅行']);
   await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(3));
   expect(chunks).toBe(failedChunk);
   // 連線例外的英文原文不給使用者看，改用說明可能已部分完成的中文訊息。

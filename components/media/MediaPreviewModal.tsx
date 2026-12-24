@@ -25,12 +25,14 @@ type PreviewProps = {
 /** 相簿裡對應這個媒體的縮圖按鈕；開關時從這裡放大、收回，焦點也回到這裡。 */
 const findTile = (key: string) => document.querySelector<HTMLElement>(`[data-media-key="${CSS.escape(key)}"]`);
 
+const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
 const isOnScreen = (box: DOMRect) => box.width > 0 && box.bottom > 56 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
 
 export function MediaPreviewModal({ media, allFiles = [], instantClose = false, ...props }: PreviewProps) {
-  const { shown, closing } = usePresence(media, instantClose ? 0 : 250);
+  const { shown, closing, round } = usePresence(media, instantClose ? 0 : 250);
   if (!shown) return null;
-  return createPortal(<Lightbox key={shown.key} initial={shown} files={allFiles} closing={closing} instantClose={instantClose} {...props} />, document.body);
+  return createPortal(<Lightbox key={`${round}:${shown.key}`} initial={shown} files={allFiles} closing={closing} instantClose={instantClose} {...props} />, document.body);
 }
 
 /** 縮圖方框與預覽圖片之間的變形：等比縮放再裁切，過程中照片不會被壓扁。 */
@@ -96,9 +98,11 @@ function Slide({ file, offset, placeholder, initialRatio, zoomed }: {
             data-pending={pending ? '' : undefined}
             style={{ ...(ratio ? { '--ratio': ratio } : {}), ...(placeholder && !loaded ? { backgroundImage: `url(${placeholder})` } : {}) } as CSSProperties}
             onLoad={(event) => {
-              const { naturalWidth, naturalHeight } = event.currentTarget;
-              if (naturalWidth && naturalHeight) setRatio(naturalWidth / naturalHeight);
-              setLoaded(true);
+              const image = event.currentTarget;
+              if (image.naturalWidth && image.naturalHeight) setRatio(image.naturalWidth / image.naturalHeight);
+              // 解碼完才撤掉墊底的縮圖，中間不會閃一下黑。
+              const show = () => setLoaded(true);
+              if (typeof image.decode === 'function') image.decode().then(show, show); else show();
             }}
             onError={() => setFailed(true)}
           />
@@ -306,12 +310,13 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
   const uploaded = current.lastModified ? new Date(current.lastModified) : null;
   const details = [
     uploaded && !Number.isNaN(uploaded.getTime()) ? `上傳於 ${uploaded.getFullYear()}/${uploaded.getMonth() + 1}/${uploaded.getDate()}` : '',
-    current.size ? `${(current.size / 1024 / 1024).toFixed(current.size < 1024 * 1024 ? 2 : 1)} MB` : ''
+    current.size ? formatSize(current.size) : ''
   ].filter(Boolean).join(' · ');
   const slides = ([[previous, -1], [current, 0], [next, 1]] as const).filter((slide): slide is readonly [MediaFile, -1 | 0 | 1] => Boolean(slide[0]));
 
   const handleStageClick = (event: MouseEvent<HTMLElement>) => {
-    if (gestures.consumeDrag() || (event.target as HTMLElement).closest('.lightbox-media, button, a, [role="alert"]')) return;
+    // detail > 1 是連點的第二下：連點縮圖打開預覽時，這一下會落在剛出現的預覽上。
+    if (gestures.consumeDrag() || event.detail > 1 || (event.target as HTMLElement).closest('.lightbox-media, button, a, [role="alert"]')) return;
     onClose();
   };
 
@@ -367,8 +372,9 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
           <span className="sr-only" aria-live="polite">第 {index + 1} 個，共 {files.length} 個</span>
         </>
       ) : null}
-      {previous ? <button type="button" className="lightbox-arrow lightbox-prev" aria-label="上一個" onClick={() => go(-1)}><ChevronLeftIcon className="size-6" /></button> : null}
-      {next ? <button type="button" className="lightbox-arrow lightbox-next" aria-label="下一個" onClick={() => go(1)}><ChevronRightIcon className="size-6" /></button> : null}
+      {/* 到了頭尾仍留著箭頭的位置，快速連按時多出來的那一下才不會點到背景而關閉預覽。 */}
+      {previous ? <button type="button" className="lightbox-arrow lightbox-prev" aria-label="上一個" onClick={() => go(-1)}><ChevronLeftIcon className="size-6" /></button> : <span className="lightbox-arrow lightbox-prev" data-end aria-hidden />}
+      {next ? <button type="button" className="lightbox-arrow lightbox-next" aria-label="下一個" onClick={() => go(1)}><ChevronRightIcon className="size-6" /></button> : <span className="lightbox-arrow lightbox-next" data-end aria-hidden />}
     </div>
   );
 }

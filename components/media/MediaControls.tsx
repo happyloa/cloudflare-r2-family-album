@@ -73,7 +73,10 @@ export function MediaControls({
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && searchQuery && !event.nativeEvent.isComposing) { event.preventDefault(); onSearchChange(''); }
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape' && searchQuery) { event.preventDefault(); onSearchChange(''); }
+            // 結果隨打隨出，手機鍵盤的「搜尋」鍵用來收起鍵盤。
+            if (event.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) event.currentTarget.blur();
           }}
           placeholder="搜尋名稱"
           aria-label="搜尋資料夾與媒體"

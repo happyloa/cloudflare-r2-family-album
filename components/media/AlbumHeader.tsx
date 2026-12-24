@@ -23,7 +23,8 @@ export function AlbumHeader({ title, date, isRoot, ref, children }: {
     <div className="pt-1 pb-5 sm:pt-4 sm:pb-7">
       <h1
         ref={ref}
-        className={`font-medium text-balance break-words text-surface-50 ${isRoot
+        tabIndex={-1}
+        className={`outline-none font-medium text-balance break-words text-surface-50 ${isRoot
           ? 'text-[2.125rem] leading-[2.75rem] tracking-[0.04em] sm:text-[3.25rem] sm:leading-[4.125rem]'
           : 'text-[1.625rem] leading-9 tracking-[0.02em] sm:text-[2.5rem] sm:leading-[3.375rem]'}`}
       >

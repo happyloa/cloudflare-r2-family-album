@@ -21,6 +21,18 @@ function useScrolledPast(target: RefObject<HTMLElement | null>) {
   return past;
 }
 
+/** 只要離開最頂端就回傳 true，用來替頂部列鋪底色。 */
+function useRaised() {
+  const [raised, setRaised] = useState(false);
+  useEffect(() => {
+    const update = () => setRaised(window.scrollY > 4);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
+  return raised;
+}
+
 function SessionChip({ expiresAt }: { expiresAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -55,25 +67,26 @@ export function AppBar({ title, crumbs, titleRef, isAdmin, sessionExpiresAt, ref
 }) {
   const [ready, setReady] = useState(false);
   const scrolled = useScrolledPast(titleRef);
+  const raised = useRaised();
   const parent = crumbs.at(-1);
 
   // SSR 先停用管理入口，等事件處理器接上後才允許點擊。
   useEffect(() => setReady(true), []);
 
   return (
-    <header className="app-bar" data-scrolled={scrolled || undefined}>
+    <header className="app-bar" data-raised={raised || undefined} data-scrolled={scrolled || undefined}>
       <div className="page flex h-(--bar-height) items-center gap-1">
         {parent ? (
           <nav aria-label="路徑導覽" className="flex min-w-0 flex-1 items-center">
-            <button type="button" onClick={() => onNavigate(parent.key)} aria-label={`返回上一層：${parent.label}`} title="返回上一層" className="icon-btn -ml-2.5 w-auto! min-w-11 gap-0.5 px-2 text-sm font-medium sm:min-w-10">
+            <button type="button" onClick={() => onNavigate(parent.key)} aria-label={`返回上一層：${parent.label}`} title="返回上一層" className="icon-btn -ml-2.5 w-auto min-w-11 gap-0.5 px-2 text-sm font-medium sm:min-w-10">
               <ChevronLeftIcon />
               <span className={`max-w-[40vw] truncate pr-1 sm:hidden ${scrolled ? 'hidden' : ''}`}>{parent.label}</span>
             </button>
             <ol className="hidden min-w-0 items-center text-sm text-surface-400 sm:flex">
-              {crumbs.map((crumb) => (
+              {crumbs.map((crumb, index) => (
                 <li key={crumb.key} className="flex min-w-0 items-center">
-                  <button type="button" onClick={() => onNavigate(crumb.key)} className="max-w-56 truncate rounded-md px-1.5 py-1.5 transition-colors hover:text-surface-50">{crumb.label}</button>
-                  <ChevronRightIcon className={`size-3.5 shrink-0 text-surface-500 transition-opacity last:hidden ${scrolled ? '' : 'group-last:opacity-0'}`} />
+                  <button type="button" onClick={() => onNavigate(crumb.key)} className="max-w-56 truncate rounded-md px-1.5 py-1.5 transition-colors hover:text-surface-50 pointer-coarse:min-h-11">{crumb.label}</button>
+                  <ChevronRightIcon className={`size-3.5 shrink-0 text-surface-500 transition-opacity ${scrolled || index < crumbs.length - 1 ? '' : 'opacity-0'}`} />
                 </li>
               ))}
             </ol>
@@ -90,7 +103,7 @@ export function AppBar({ title, crumbs, titleRef, isAdmin, sessionExpiresAt, ref
             onClick={onEnableAdmin}
             aria-label="啟用管理模式"
             title="啟用管理模式"
-            className="icon-btn w-auto! gap-1.5 px-2.5 text-[13px] font-medium"
+            className="icon-btn w-auto gap-1.5 px-2.5 text-[13px] font-medium"
           >
             <LockIcon className="size-4" />管理
           </button>

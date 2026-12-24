@@ -19,6 +19,10 @@ export type UploadStatus = {
   prefix: string;
 };
 export type UploadIssue = { name: string; error: string };
+export type UploadIssues = { items: (UploadIssue & { id: number })[]; /** 有檔案沒通過檢查時，伺服器整批都不收。 */ rejected: boolean };
+const NO_ISSUES: UploadIssues = { items: [], rejected: false };
+// 同一批可能有同名檔案，用順序當 id。
+const listIssues = (items: UploadIssue[], rejected: boolean): UploadIssues => ({ items: items.map((item, id) => ({ ...item, id })), rejected });
 
 // 整批被拒時列出前幾個未通過檢查的檔案與原因，使用者才知道要拿掉哪個檔案。
 function describeUploadFailure(response: UploadResult) {
@@ -80,7 +84,7 @@ export function useDropUpload({
 }: UseDropUploadProps) {
   const [dropActive, setDropActive] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<UploadStatus | null>(null);
-  const [uploadIssues, setUploadIssues] = useState<UploadIssue[]>([]);
+  const [uploadIssues, setUploadIssues] = useState<UploadIssues>(NO_ISSUES);
   const dragCounter = useRef(0);
   const internalDragRef = useRef(false);
   const uploadInFlightRef = useRef(false);
@@ -100,7 +104,7 @@ export function useDropUpload({
       }
 
       uploadInFlightRef.current = true;
-      setUploadIssues([]);
+      setUploadIssues(NO_ISSUES);
       try {
         const allowed = await requestAdminToken('請輸入管理密碼以上傳');
         if (!allowed) return;
@@ -178,6 +182,7 @@ export function useDropUpload({
           });
         } catch (error) {
           // 連線中斷或逾時時，伺服器可能已寫入部分檔案，先重抓清單與容量對帳。
+          onContentChanged?.([uploadPrefix]);
           try { await loadMedia(uploadPrefix, { silent: true }); } catch { /* 保留下面的上傳錯誤訊息。 */ }
           void refreshUsage();
           pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
@@ -186,7 +191,7 @@ export function useDropUpload({
 
         // 伺服器只在整批拒收或全部寫入失敗時回錯誤狀態。
         if (!response.ok) {
-          setUploadIssues(response.details);
+          setUploadIssues(listIssues(response.details, true));
           pushMessage(describeUploadFailure(response), 'error');
           return;
         }
@@ -212,7 +217,7 @@ export function useDropUpload({
         }
 
         if (remainingCount > 0) {
-          setUploadIssues(response.failures);
+          setUploadIssues(listIssues(response.failures, false));
           const failedNames = response.failures.slice(0, 2).map((failure) => failure.name).join('、');
           const failedSuffix = failedNames ? `（${failedNames}${response.failures.length > 2 ? ' 等' : ''}）` : '';
           pushMessage(
@@ -286,7 +291,7 @@ export function useDropUpload({
     };
   }, [handleDroppedFiles]);
 
-  const dismissUploadIssues = useCallback(() => setUploadIssues([]), []);
+  const dismissUploadIssues = useCallback(() => setUploadIssues(NO_ISSUES), []);
 
   return { dropActive, uploadStatus, uploadIssues, dismissUploadIssues, internalDragRef, handleDroppedFiles };
 }

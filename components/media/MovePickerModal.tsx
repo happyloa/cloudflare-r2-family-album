@@ -175,7 +175,7 @@ export function MovePickerModal({
 
   return (
     <Dialog closing={closing} busy={submitting} size="md" labelledBy={titleId} describedBy={descriptionId} onClose={onCancel}>
-      <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex flex-col gap-4">
         <DialogHeader titleId={titleId} descriptionId={descriptionId} title={`移動 ${shown.length} 個項目`}>
           點選資料夾進入，再按「移動到這裡」。
         </DialogHeader>
@@ -202,7 +202,7 @@ export function MovePickerModal({
         </nav>
 
         {/* 子資料夾清單 */}
-        <div aria-label="可選擇的目的地資料夾" className="h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain rounded-2xl bg-surface-950/60 p-1.5">
+        <div aria-label="可選擇的目的地資料夾" className="h-[min(18rem,40dvh)] min-h-32 shrink-0 overflow-y-auto overscroll-contain rounded-2xl bg-surface-950/60 p-1.5">
           {loading ? (
             <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-primary-300">
               <Spinner className="size-6" />

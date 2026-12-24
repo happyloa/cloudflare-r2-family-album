@@ -502,6 +502,57 @@ test('animated preview opens, changes photos and closes back onto the grid', asy
   expect(errors).toEqual([]);
 });
 
+test('preview zoom resets between photos and extra clicks do not close it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await fixture(page, false, Array.from({ length: 4 }, (_, index) => `photo-${index}.jpg`)); await page.goto('/');
+  const dialog = page.getByRole('dialog');
+  const current = page.locator('.lightbox-slide[data-current] .lightbox-media');
+  // offsetWidth 是整數，比例取到小數第二位再比較。
+  const scale = () => current.evaluate(element => Math.round(element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth * 100) / 100);
+
+  // 連點縮圖只會打開預覽，第二下不會把它關掉或放大。
+  await page.getByRole('button', { name: /^預覽媒體/ }).first().dblclick();
+  await expect(dialog).toBeVisible();
+  await expect.poll(scale).toBe(1);
+
+  await page.keyboard.press('+');
+  await expect.poll(scale).toBeGreaterThan(1.2);
+  await page.keyboard.press('Escape');
+  await expect.poll(scale).toBe(1);
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press('+');
+  await expect.poll(scale).toBeGreaterThan(1.2);
+  await dialog.getByRole('button', { name: '下一個', exact: true }).click();
+  await expect(dialog.getByText('2 / 4', { exact: true })).toBeVisible();
+  await expect.poll(scale).toBe(1);
+  await dialog.getByRole('button', { name: '上一個', exact: true }).click();
+  await expect(dialog.getByText('1 / 4', { exact: true })).toBeVisible();
+  await expect.poll(scale).toBe(1);
+
+  // 到最後一張仍在原處多點幾下，不會點到背景。
+  const next = (await dialog.getByRole('button', { name: '下一個', exact: true }).boundingBox())!;
+  for (let index = 0; index < 6; index++) await page.mouse.click(next.x + next.width / 2, next.y + next.height / 2);
+  await expect(dialog.getByText('4 / 4', { exact: true })).toBeVisible();
+});
+
+test('dialogs keep their width and dock actions stay on screen', async ({ page }) => {
+  await fixture(page); await page.setViewportSize({ width: 1280, height: 800 }); await page.goto('/');
+  await page.getByRole('button', { name: '啟用管理模式' }).click();
+  await expect(page.getByLabel('管理密碼', { exact: true })).toBeVisible();
+  expect((await page.getByRole('dialog').boundingBox())!.width).toBeLessThanOrEqual(480);
+  await page.keyboard.press('Escape');
+  await login(page);
+
+  const article = page.locator('article').filter({ has: page.getByText('photo.jpg', { exact: true }) });
+  await article.hover(); await article.getByRole('button', { name: '選取 photo.jpg', exact: true }).click();
+  for (const width of [320, 360, 768]) {
+    await page.setViewportSize({ width, height: 640 });
+    const remove = (await page.getByRole('button', { name: '刪除', exact: true }).boundingBox())!;
+    expect(remove.x + remove.width).toBeLessThanOrEqual(width);
+  }
+});
+
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('familyAlbum.folderGroups.collapsed', '{"2024":true}'));
   await fixture(page, true);

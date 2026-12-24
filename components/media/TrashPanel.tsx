@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import type { TrashMedia } from '@/lib/r2/trash';
 import { MAX_BATCH_ITEMS, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 import { getMediaName } from '@/lib/media-name';
+import { getParentPath } from '@/lib/path';
 import { Dialog, Spinner } from './Dialog';
 import type { ConfirmFn } from './hooks/useDialogs';
 import { usePresence } from './hooks/usePresence';
@@ -30,7 +31,8 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
   revision: number;
   authorizedFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onClose: () => void;
-  onChanged: () => void;
+  /** 參數是有變動的原位置資料夾。 */
+  onChanged: (prefixes: string[]) => void;
   confirm: ConfirmFn;
 }) {
   const [files, setFiles] = useState<TrashMedia[]>([]);
@@ -106,7 +108,8 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
     } finally {
       // 連線中斷也可能已有項目完成，相簿、容量與垃圾桶都須重新核對。
       setWorking(false);
-      onChanged();
+      const touched = files.filter((file) => keys.includes(file.key)).map((file) => getParentPath(file.originalKey));
+      onChanged([...new Set(touched)]);
     }
   };
 
@@ -146,7 +149,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
               const days = Math.ceil(remaining / 86_400_000);
               return (
                 <article key={file.key} className="min-w-0 animate-fade-in">
-                  <div className="tile rounded-md!" data-selected={selected.has(file.key) || undefined}>
+                  <div className="tile rounded-md" data-selected={selected.has(file.key) || undefined}>
                     <button type="button" data-media-key={file.key} onClick={event => setPreview({ media: file, trigger: event.currentTarget })} className="tile-open" aria-label={`預覽垃圾桶媒體 ${name}`}>
                       <div className="thumb-frame h-full w-full overflow-hidden"><MediaThumbnail media={file} /></div>
                     </button>
@@ -163,7 +166,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
               );
             })}
           </div>
-          {cursor ? <button type="button" onClick={() => void load(cursor)} disabled={loading || working} className="btn btn-quiet mx-auto flex!">{loading ? <Spinner /> : null}{loading ? '載入中…' : '載入更多垃圾桶媒體'}</button> : null}
+          {cursor ? <button type="button" onClick={() => void load(cursor)} disabled={loading || working} className="btn btn-quiet mx-auto flex">{loading ? <Spinner /> : null}{loading ? '載入中…' : '載入更多垃圾桶媒體'}</button> : null}
           {files.length ? <p className="text-center text-xs leading-5 text-surface-400">{cursor ? `已載入 ${files.length} 個媒體，較晚移入的還沒載入，請按「載入更多垃圾桶媒體」。` : `共 ${files.length} 個媒體。`}同名項目不會被覆寫；到期後無法還原。</p> : null}
         </div>
       </Dialog>

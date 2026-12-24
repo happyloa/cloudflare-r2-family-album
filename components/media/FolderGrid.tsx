@@ -256,7 +256,7 @@ export function FolderGrid({
           ]));
           return (
             <div key={year} className="album-group" style={spans as CSSProperties}>
-              <header className="flex flex-wrap items-baseline gap-x-4 border-t border-hairline pt-3">
+              <header className="relative border-t border-hairline pt-3">
                 <h3 className="min-w-0">
                   <button
                     type="button"
@@ -273,7 +273,7 @@ export function FolderGrid({
                   </button>
                 </h3>
                 {index === 0 && folderGroups.length > 1 && !searching ? (
-                  <button type="button" onClick={toggleAll} className="link-btn ml-auto min-h-11 text-[13px] whitespace-nowrap">
+                  <button type="button" onClick={toggleAll} className="link-btn absolute top-3 right-0 min-h-11 text-[13px] whitespace-nowrap">
                     {allExpanded ? '全部收合' : '全部展開'}
                   </button>
                 ) : null}

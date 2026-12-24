@@ -1,6 +1,8 @@
 'use client';
 
-import type { UploadIssue, UploadStatus } from './hooks/useDropUpload';
+import { useMemo } from 'react';
+
+import type { UploadIssues, UploadStatus } from './hooks/useDropUpload';
 import { usePresence } from './hooks/usePresence';
 import { AlertIcon, CheckIcon, CloseIcon, UploadIcon } from './icons';
 import { Spinner } from './Dialog';
@@ -24,16 +26,19 @@ export function DropHint({ active, targetLabel }: { active: boolean; targetLabel
 
 const PHASE_TEXT = { preparing: '正在準備檔案', uploading: '正在上傳', finishing: '正在存進相簿' } as const;
 
+/** 正在上傳時顯示進度，結束後才列出沒成功的檔案。 */
+function useCardContent(status: UploadStatus | null, issues: UploadIssues) {
+  return useMemo(() => (status || issues.items.length ? { status, issues } : null), [status, issues]);
+}
+
 /** 上傳時不擋住畫面，可以繼續看照片。沒有成功的檔案會列在這裡，看完再關。 */
-export function UploadCard({ status, issues, onDismiss }: { status: UploadStatus | null; issues: UploadIssue[]; onDismiss: () => void }) {
-  const content = status ? { status, issues: [] as UploadIssue[] } : issues.length ? { status: null, issues } : null;
-  const { shown, closing } = usePresence(content && JSON.stringify(content), 200);
-  if (!shown) return null;
-  const view = JSON.parse(shown) as { status: UploadStatus | null; issues: UploadIssue[] };
+export function UploadCard({ status, issues, onDismiss }: { status: UploadStatus | null; issues: UploadIssues; onDismiss: () => void }) {
+  const { shown: view, closing } = usePresence(useCardContent(status, issues));
+  if (!view) return null;
   const percent = view.status?.phase === 'finishing' ? 100 : view.status?.progress ?? null;
 
   return (
-    <div className={`fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] z-[46] mx-auto max-w-96 rounded-2xl border border-hairline bg-surface-800 p-4 shadow-[0_16px_40px_rgb(0_0_0/0.55)] sm:right-6 sm:bottom-6 sm:left-auto sm:mx-0 sm:w-88 ${closing ? 'pointer-events-none animate-[pop-out_0.2s_ease-in_forwards]' : ''}`}>
+    <div className={`fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] z-[46] mx-auto max-w-96 rounded-2xl border border-hairline bg-surface-800 p-4 shadow-[0_16px_40px_rgb(0_0_0/0.55)] sm:right-6 sm:left-auto sm:mx-0 sm:w-88 xl:bottom-6 ${closing ? 'pointer-events-none animate-[pop-out_0.2s_ease-in_forwards]' : ''}`}>
       {view.status ? (
         <>
           <div className="flex items-center gap-3 text-sm font-medium text-surface-50">
@@ -50,11 +55,11 @@ export function UploadCard({ status, issues, onDismiss }: { status: UploadStatus
         <>
           <div className="flex items-center gap-2.5 text-sm font-medium text-surface-50">
             <AlertIcon className="size-5 shrink-0 text-[#f1a7a2]" />
-            <span className="flex-1">{view.issues.length} 個檔案沒有上傳</span>
+            <span className="flex-1">{view.issues.rejected ? `整批都沒有上傳，${view.issues.items.length} 個檔案未通過檢查` : `${view.issues.items.length} 個檔案沒有上傳`}</span>
             <button type="button" className="icon-btn -my-2 -mr-2" onClick={onDismiss} aria-label="關閉上傳結果"><CloseIcon className="size-4" /></button>
           </div>
           <ul className="mt-2 max-h-40 space-y-1.5 overflow-y-auto text-xs leading-5 text-surface-300">
-            {view.issues.map((issue, index) => <li key={index}><span className="break-all text-surface-100">{issue.name}</span>：{issue.error}</li>)}
+            {view.issues.items.map((issue) => <li key={issue.id}><span className="break-all text-surface-100">{issue.name}</span>：{issue.error}</li>)}
           </ul>
         </>
       )}

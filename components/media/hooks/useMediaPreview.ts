@@ -43,6 +43,8 @@ export function useMediaPreview() {
       // 看照片時底下的相簿會跟著捲到同一張，返回時不要讓瀏覽器再捲回開啟前的位置。
       setScrollRestoration('manual');
       window.history.pushState({ ...window.history.state, [PREVIEW_ENTRY_KEY]: true }, '', window.location.href);
+      // 只有相簿那一筆需要手動；預覽這筆維持自動，開著照片重新整理後才回得到原本的位置。
+      setScrollRestoration('auto');
       hasHistoryEntryRef.current = true;
     }
     setPreview({ media, trigger, instant: false });
