@@ -59,6 +59,7 @@ export function ContextMenu({
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
         return;
       }

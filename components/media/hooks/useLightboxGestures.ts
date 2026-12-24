@@ -89,7 +89,14 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
     };
     const write = (view: View, animate = false) => {
       const element = image();
-      if (!element) return;
+      if (!element) {
+        // 還在載入時放大、之後載入失敗：圖片已經不在，狀態仍要歸零，否則 Esc 只會一直「縮小」。
+        if (viewRef.current.scale > 1.01) {
+          viewRef.current = IDLE;
+          handlersRef.current.onZoomChange(false);
+        }
+        return;
+      }
       const wasZoomed = viewRef.current.scale > 1.01;
       touched = element;
       viewRef.current = view;
@@ -163,6 +170,8 @@ export function useLightboxGestures({ active, mediaKey, stageRef, trackRef, back
     const onPointerDown = (event: PointerEvent) => {
       lastPointerType = event.pointerType;
       presses += 1;
+      // 滑鼠在預覽區外放開時收不到 pointerup，先清掉同一個指標留下的紀錄。
+      pointers.delete(event.pointerId);
       if (!pointers.size) draggedRef.current = false;
       // 影片全螢幕時手勢交給播放器。
       if (document.fullscreenElement || (event.pointerType === 'mouse' && event.button !== 0)) return;

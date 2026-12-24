@@ -6,7 +6,7 @@ import { formatFolderDate } from '@/lib/folder-name';
 
 /** 「10日」這類天數不要在中間斷行。 */
 function TitleText({ text }: { text: string }) {
-  const tail = /[\d一二三四五六七八九十]+\s*[天日]$/.exec(text);
+  const tail = /[\d一二三四五六七八九十]{1,4}\s?[天日]$/.exec(text);
   if (!tail || tail.index === 0) return text;
   return <>{text.slice(0, tail.index)}<span className="whitespace-nowrap">{tail[0]}</span></>;
 }

@@ -1,3 +1,4 @@
+import { isHeic } from '@/lib/media-name';
 import { getParentPath } from '@/lib/path';
 import { fetchListingPage } from './listing';
 
@@ -25,7 +26,10 @@ async function withSlot<T>(task: () => Promise<T>): Promise<T> {
 
 async function readCover(prefix: string, depth = 0): Promise<FolderCover> {
   const listing = await fetchListingPage({ prefix, cursor: null, limit: COVER_PAGE_SIZE, controller: new AbortController() });
-  const images = listing.files.filter(file => file.type === 'image').slice(0, MAX_CANDIDATES).map(file => file.thumbnailUrl ?? file.url);
+  const photos = listing.files.filter(file => file.type === 'image');
+  // 沒有縮圖的 HEIC 多半顯示不出來，排到最後，名額先留給看得到的照片。
+  const unlikely = photos.filter(file => !file.thumbnailUrl && isHeic(file.key));
+  const images = [...photos.filter(file => !unlikely.includes(file)), ...unlikely].slice(0, MAX_CANDIDATES).map(file => file.thumbnailUrl ?? file.url);
   // 照片都放在子資料夾時，借第一個子資料夾的照片當封面，最多多讀一次清單。
   if (!images.length && depth === 0 && listing.folders[0]) return readCover(listing.folders[0].key, depth + 1);
   return { images, hasVideo: listing.files.some(file => file.type === 'video') };

@@ -10,7 +10,7 @@ it.each([
   expect(parseFolderName(name)).toEqual({ title, date });
 });
 
-it.each(['家中日常', '2025旅行', '2026-03-06', '2026-02-30不存在的日期', '2026-13-01月份錯誤', '2026-03-06~03-10京都', '202603061'])(
+it.each(['家中日常', '2025旅行', '2026-03-06', '2026-02-30不存在的日期', '2026-13-01月份錯誤', '2026-03-06~03-10京都', '2026-03-16~18京都', '20260316-18京都', '2026-03-06_', '202603061'])(
   'keeps %s exactly as it was named', name => {
     expect(parseFolderName(name)).toEqual({ title: name, date: null });
   });

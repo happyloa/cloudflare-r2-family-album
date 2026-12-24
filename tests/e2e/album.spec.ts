@@ -345,6 +345,12 @@ test('selection, batch move and maximum-depth controls', async ({ page }) => {
     if (await page.evaluate(() => matchMedia('(hover:none)').matches)) await article.getByRole('button', { name: `選取 ${name}`, exact: true }).tap();
     else { await article.hover(); await article.getByRole('button', { name: `選取 ${name}`, exact: true }).click(); }
   }
+  // 用 Esc 取消移動只關掉視窗，選好的項目要留著。
+  await page.getByRole('button', { name: '移動', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('已選取 2 項')).toBeVisible();
   await page.getByRole('button', { name: '移動', exact: true }).click();
   await page.getByRole('button', { name: '2025旅行，進入資料夾' }).click();
   await page.getByRole('button', { name: '目的地，進入資料夾' }).click();
@@ -551,6 +557,24 @@ test('dialogs keep their width and dock actions stay on screen', async ({ page }
     const remove = (await page.getByRole('button', { name: '刪除', exact: true }).boundingBox())!;
     expect(remove.x + remove.width).toBeLessThanOrEqual(width);
   }
+
+  // 橫向手機放不下整個視窗，確認按鈕仍要直接看得到。
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole('button', { name: '移動', exact: true }).click();
+  await expect(page.getByRole('button', { name: '2025旅行，進入資料夾' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移動到這裡' })).toBeInViewport({ ratio: 1 });
+});
+
+test('reloading a long folder returns to the same place', async ({ page }) => {
+  await fixture(page, true); await page.goto('/');
+  await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const before = await page.evaluate(() => window.scrollY);
+  await page.getByRole('button', { name: /^預覽媒體/ }).last().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
+  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(20);
 });
 
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {

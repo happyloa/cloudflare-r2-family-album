@@ -59,6 +59,25 @@ function syncFolderInUrl(prefix: string) {
   window.history.pushState(state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
+const RELOAD_SCROLL_KEY = 'familyAlbum.reloadScroll';
+
+/** 重新整理前的捲動位置；不是重新整理、換了資料夾或瀏覽器不給存時回傳 null。 */
+function readReloadScroll(prefix: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(RELOAD_SCROLL_KEY) ?? 'null') as { prefix?: unknown; y?: unknown } | null;
+    const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return entry?.type === 'reload' && saved?.prefix === prefix && typeof saved.y === 'number' ? saved.y : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveReloadScroll(prefix: string) {
+  try {
+    sessionStorage.setItem(RELOAD_SCROLL_KEY, JSON.stringify({ prefix, y: window.scrollY }));
+  } catch { /* 不能存就維持瀏覽器自己的還原。 */ }
+}
+
 type CachedListing = { files: MediaFile[]; folders: FolderItem[] };
 type FolderView = { scrollY: number; searchQuery: string; filter: FilterOption };
 
@@ -241,11 +260,19 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       if (prefix === currentPrefixRef.current) return;
       rememberView(currentPrefixRef.current);
       returningRef.current = true;
+      pendingScrollRef.current = null;
       currentPrefixRef.current = prefix;
       setCurrentPrefixState(prefix);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+  // 瀏覽器在骨架還在時就還原捲動，長的相簿會停在半路，所以自己記下位置，清單畫好再捲回去。
+  useEffect(() => {
+    pendingScrollRef.current = readReloadScroll(currentPrefixRef.current);
+    const save = () => saveReloadScroll(currentPrefixRef.current);
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
   }, []);
   useEffect(() => {
     void loadMedia(currentPrefix);
@@ -253,7 +280,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
 
   // 清單畫好、頁面有足夠高度後才捲回原位。
   useLayoutEffect(() => {
-    if (pendingScrollRef.current === null || loadedPrefixRef.current !== currentPrefix) return;
+    if (pendingScrollRef.current === null || loadedPrefixRef.current !== currentPrefix || !(files.length || folders.length)) return;
     window.scrollTo(0, pendingScrollRef.current);
     pendingScrollRef.current = null;
   }, [files, folders, currentPrefix]);

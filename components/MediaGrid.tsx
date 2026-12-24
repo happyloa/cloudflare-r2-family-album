@@ -294,6 +294,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      // 對話框或選單已經用掉這次 Esc，不要連選取也一起清除。
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -336,6 +338,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     photoCount ? `${photoCount} 張照片` : '',
     videoCount ? `${videoCount} 部影片` : ''
   ].filter(Boolean);
+  // 只找到相簿時不留一個空的照片區。
+  const showMediaSection = filterVisible && (!hasSearchQuery || filteredFiles.length > 0 || (hasSearchResults && filter !== 'all'));
   const mediaFilters = (
     <MediaFilters
       filter={filter}
@@ -420,7 +424,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 {text}
               </span>
             ))}
-            {folders.length > 0 && files.length > 0 ? (
+            {folders.length > 0 && files.length > 0 && showMediaSection ? (
               <button type="button" className="link-btn -my-2.5 min-h-11" onClick={showMedia}>
                 看照片
               </button>
@@ -506,7 +510,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 onContextMenu={openMenu}
               />
 
-              {filterVisible && (!hasSearchQuery || filteredFiles.length > 0 || (hasSearchResults && filter !== 'all')) ? (
+              {showMediaSection ? (
                 <div ref={mediaRef} tabIndex={-1} className="scroll-mt-16 outline-none">
                   <MediaSection
                     allFilesCount={files.length}

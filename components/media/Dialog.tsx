@@ -46,6 +46,7 @@ export function Dialog({
 
   return (
     <div
+      role="presentation"
       className={`dialog-root dialog-${placement}`}
       data-closing={closing || undefined}
       inert={closing}

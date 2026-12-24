@@ -202,7 +202,7 @@ export function MovePickerModal({
         </nav>
 
         {/* 子資料夾清單 */}
-        <div aria-label="可選擇的目的地資料夾" className="h-[min(18rem,40dvh)] min-h-32 shrink-0 overflow-y-auto overscroll-contain rounded-2xl bg-surface-950/60 p-1.5">
+        <div aria-label="可選擇的目的地資料夾" className="h-[min(18rem,40dvh)] min-h-32 shrink-0 overflow-y-auto rounded-2xl bg-surface-950/60 p-1.5">
           {loading ? (
             <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-primary-300">
               <Spinner className="size-6" />

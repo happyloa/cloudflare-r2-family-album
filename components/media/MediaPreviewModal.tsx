@@ -54,12 +54,14 @@ function tileTransform(image: HTMLElement, tile: DOMRect, radius: number) {
 
 const NO_CLIP = 'inset(0px 0px round 0px)';
 
-function Slide({ file, offset, placeholder, initialRatio, zoomed }: {
+function Slide({ file, offset, placeholder, initialRatio, zoomed, onFailedChange }: {
   file: MediaFile;
   offset: -1 | 0 | 1;
   placeholder?: string | null;
   initialRatio?: number;
   zoomed: boolean;
+  /** 回報目前這張是否載入失敗。 */
+  onFailedChange: (failed: boolean) => void;
 }) {
   const isCurrent = offset === 0;
   const name = getMediaName(file.key);
@@ -67,6 +69,7 @@ function Slide({ file, offset, placeholder, initialRatio, zoomed }: {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const pending = !loaded && !(file.type === 'image' && placeholder);
+  useEffect(() => { if (isCurrent) onFailedChange(failed); }, [isCurrent, failed, onFailedChange]);
 
   return (
     <div
@@ -177,6 +180,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
 }) {
   const [current, setCurrent] = useState(initial);
   const [zoomed, setZoomed] = useState(false);
+  const [failed, setFailed] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -250,7 +254,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
     if (!opening || !image || !tile || initial.type !== 'image' || prefersReducedMotion()) return;
     const box = tile.getBoundingClientRect();
     if (!isOnScreen(box)) return;
-    const from = tileTransform(image, box, parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0);
+    const from = tileTransform(image, box, Number.parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0);
     tile.style.opacity = '0';
     const animation = image.animate([from, { transform: 'none', clipPath: NO_CLIP }], { duration: 380, easing: EASE_OUT });
     const reveal = () => { tile.style.opacity = ''; };
@@ -272,7 +276,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
       element.animate([{ opacity: 1 }, { opacity: 0, transform: `${from === 'none' ? '' : from} scale(0.96)`.trim() }], timing);
       return;
     }
-    const to = tileTransform(element, box, parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0);
+    const to = tileTransform(element, box, Number.parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0);
     tile.style.opacity = '0';
     element.animate([{ transform: from, clipPath: NO_CLIP }, to], timing);
     return () => { tile.style.opacity = ''; };
@@ -280,6 +284,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
 
   const keysRef = useRef({ go, gestures });
   keysRef.current = { go, gestures };
+  useEffect(() => { if (failed) keysRef.current.gestures.resetZoom(); }, [failed]);
   useEffect(() => {
     if (closing) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -333,7 +338,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
       aria-describedby={descriptionId}
     >
       <div ref={backdropRef} className="lightbox-backdrop" />
-      <div ref={stageRef} className="lightbox-stage" onClick={handleStageClick}>
+      <div ref={stageRef} role="presentation" className="lightbox-stage" onClick={handleStageClick}>
         <div ref={trackRef} className="lightbox-track">
           {slides.map(([file, offset]) => (
             <Slide
@@ -341,6 +346,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
               file={file}
               offset={offset}
               zoomed={zoomed}
+              onFailedChange={setFailed}
               placeholder={file.key === initial.key ? opening?.placeholder : undefined}
               initialRatio={file.key === initial.key ? opening?.ratio : undefined}
             />
@@ -356,7 +362,7 @@ function Lightbox({ initial, files, closing, instantClose, onClose, triggerEleme
             {current.type === 'image' ? '圖片' : '影片'}預覽。{files.length > 1 ? '左右方向鍵換張。' : ''}
           </p>
         </div>
-        {current.type === 'image' ? (
+        {current.type === 'image' && !failed ? (
           <button type="button" className="icon-btn hidden sm:inline-flex" aria-label={zoomed ? '縮小' : '放大'} title={zoomed ? '縮小' : '放大'} onClick={gestures.toggleZoom}>
             {zoomed ? <ZoomOutIcon /> : <ZoomInIcon />}
           </button>
