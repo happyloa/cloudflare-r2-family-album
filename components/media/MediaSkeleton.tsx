@@ -1,70 +1,42 @@
 'use client';
 
-const folderPlaceholders = Array.from({ length: 3 });
-const mediaPlaceholders = Array.from({ length: 6 });
+import type { CSSProperties } from 'react';
 
-/**
- * Matches FolderGrid and MediaSection while album data is loading.
- * The visual placeholders are decorative; assistive technology receives one status.
- */
+const FULL_ROW = { '--span-2': 2, '--span-3': 3, '--span-4': 4, '--span-6': 6 } as CSSProperties;
+
+/** 載入中的佔位，高度與實際版面一致，載入後不會跳動；裝飾用的方塊不讀給輔助工具聽，只說一次狀態。 */
 export function MediaSkeleton({ isRootLevel = true }: { isRootLevel?: boolean }) {
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className="space-y-6">
+    <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">正在載入相簿內容</span>
-
-      <div aria-hidden="true" className="space-y-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="skeleton-shimmer h-9 w-32 rounded-lg" />
-          <div className="skeleton-shimmer h-9 w-36 rounded-lg" />
-          <div className="skeleton-shimmer h-10 w-full rounded-lg sm:ml-auto sm:w-64" />
+      <div aria-hidden="true">
+        <div className={`flex flex-wrap gap-2 ${isRootLevel ? 'mb-7' : 'mb-4'}`}>
+          <div className="skeleton h-11 flex-[1_1_8.5rem] rounded-[10px] sm:max-w-72 pointer-fine:h-10" />
+          <div className="skeleton h-11 w-51 rounded-[10px] pointer-fine:h-10" />
+          {isRootLevel ? null : <div className="skeleton h-11 w-full rounded-[10px] sm:hidden" />}
         </div>
-        <section className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="skeleton-shimmer h-5 w-20 rounded-md" />
-            <div className="skeleton-shimmer h-4 w-10 rounded-md" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
-            {folderPlaceholders.map((_, index) => (
-              <div
-                key={'folder-skeleton-' + index}
-                className="min-w-0 space-y-2"
-              >
-                {isRootLevel ? <div className="skeleton-shimmer h-6 w-20 rounded-md" /> : null}
-                <div className="flex items-center gap-3 rounded-lg bg-surface-900/50 px-3 py-3">
-                  <div className="skeleton-shimmer size-6 flex-none rounded-md" />
-                  <div className={'skeleton-shimmer h-5 rounded-md ' + (index % 2 === 0 ? 'w-3/5' : 'w-4/5')} />
+        {isRootLevel ? (
+          <div className="album-grid">
+            <div className="album-group" style={FULL_ROW}>
+              <header className="border-t border-hairline pt-3">
+                <div className="flex h-11 items-center"><div className="skeleton h-7 w-28 rounded" /></div>
+              </header>
+              {Array.from({ length: 12 }, (_, index) => (
+                <div key={index} className={`album-card ${index >= 6 ? 'max-sm:hidden' : ''}`}>
+                  <div className="album-stack"><div className="skeleton absolute inset-0 rounded" style={{ animationDelay: `${(index % 6) * 90}ms` }} /></div>
+                  <div className="skeleton mt-3 h-4 w-3/4 rounded" />
+                  <div className="skeleton mt-2 h-3 w-2/5 rounded" />
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="skeleton-shimmer h-5 w-24 rounded-md" />
-              <div className="skeleton-shimmer h-4 w-16 rounded-md" />
+              ))}
             </div>
           </div>
-
-          <div className="album-gallery album-gallery-featured">
-            {mediaPlaceholders.map((_, index) => (
-              <div
-                key={'media-skeleton-' + index}
-                className="flex min-w-0 flex-col overflow-hidden rounded-lg"
-              >
-                <div className="media-frame relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface-900">
-                  <div className="skeleton-shimmer h-full w-full" />
-                </div>
-                <div className="flex shrink-0 flex-col gap-1 px-1 py-3">
-                  <div className={'skeleton-shimmer h-4 rounded ' + (index % 3 === 0 ? 'w-3/4' : 'w-4/5')} />
-                  <div className="skeleton-shimmer h-3 w-1/2 rounded" />
-                </div>
-              </div>
+        ) : (
+          <div className="photo-grid">
+            {Array.from({ length: 13 }, (_, index) => (
+              <div key={index} className="skeleton tile" data-feature={index === 0 || undefined} style={{ animationDelay: `${(index % 5) * 90}ms` }} />
             ))}
           </div>
-        </section>
+        )}
       </div>
     </div>
   );

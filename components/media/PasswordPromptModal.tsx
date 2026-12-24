@@ -1,45 +1,34 @@
 'use client';
 
-import { FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 
-import { useBackdropClose } from './hooks/useBackdropClose';
-import { useFocusTrap } from './hooks/useFocusTrap';
-import { PasswordRequest } from './hooks/useDialogs';
+import { Dialog, DialogHeader, Spinner } from './Dialog';
+import { EyeIcon, EyeOffIcon } from './icons';
+import type { PasswordRequest } from './hooks/useDialogs';
+import { usePresence } from './hooks/usePresence';
 
-export function PasswordPromptModal({
-  request,
-  maxLength,
-  onClose
-}: {
+type PasswordPromptModalProps = {
   request: PasswordRequest | null;
   maxLength: number;
   onClose: (value: boolean) => void;
-}) {
+};
+
+export function PasswordPromptModal({ request, ...props }: PasswordPromptModalProps) {
+  const { shown, closing } = usePresence(request);
+  // 離場結束後整個卸載，輸入過的密碼不會留在下一次的對話框。
+  return shown ? <PasswordForm request={shown} closing={closing} {...props} /> : null;
+}
+
+function PasswordForm({ request, closing, maxLength, onClose }: PasswordPromptModalProps & { request: PasswordRequest; closing: boolean }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const formRef = useFocusTrap<HTMLFormElement>(Boolean(request), {
-    onEscape: () => { if (!submitting) onClose(false); }
-  });
+  const [revealed, setRevealed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const inputId = useId();
   const errorId = useId();
-  const backdrop = useBackdropClose();
-
-  useEffect(() => {
-    if (!request) return;
-    setValue('');
-    setError('');
-    setSubmitting(false);
-  }, [request]);
-
-  if (!request) return null;
-
-  const handleCancel = () => {
-    if (!submitting) onClose(false);
-  };
-  const inputDescription = error ? `${descriptionId} ${errorId}` : descriptionId;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -48,96 +37,62 @@ export function PasswordPromptModal({
     setSubmitting(true);
     setError('');
     try {
-      const ok = await request.onSubmit(trimmed);
-      if (ok) {
+      if (await request.onSubmit(trimmed)) {
         onClose(true);
-      } else {
-        setError('驗證未通過，請確認提示後重試。');
-        setSubmitting(false);
-        formRef.current?.querySelector<HTMLInputElement>('input[type="password"]')?.select();
+        return;
       }
+      setError('驗證未通過，請確認提示後重試。');
+      inputRef.current?.select();
     } catch {
       setError('驗證時發生錯誤，請稍後再試。');
-      setSubmitting(false);
     }
+    setSubmitting(false);
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex min-h-screen w-screen items-center justify-center bg-surface-950/90 p-4 backdrop-blur-md animate-modal-backdrop-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      aria-busy={submitting}
-      onMouseDown={backdrop.onMouseDown}
-      onClick={(event) => {
-        if (backdrop.isBackdropClick(event)) handleCancel();
-      }}
-    >
-      <form
-        ref={formRef}
-        className="max-h-[calc(100dvh-2rem)] w-[min(420px,92vw)] space-y-4 overflow-y-auto rounded-3xl border border-surface-700/50 bg-surface-900/95 p-6 shadow-2xl animate-modal-content-in"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={handleSubmit}
-      >
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary-400">安全管理</p>
-          <h3 id={titleId} className="text-lg font-semibold text-white">
-            {request.title}
-          </h3>
-          <p id={descriptionId} className="text-sm text-surface-400">
-            {request.message}
-          </p>
-        </div>
+    <Dialog closing={closing} busy={submitting} placement="top" labelledBy={titleId} describedBy={descriptionId} onClose={() => onClose(false)}>
+      <form className="space-y-5" onSubmit={handleSubmit}>
+        <DialogHeader titleId={titleId} descriptionId={descriptionId} title={request.title}>{request.message}</DialogHeader>
         <div className="space-y-2">
-          <label htmlFor={inputId} className="text-sm font-medium text-surface-200">
-            管理密碼
-          </label>
-          <input
-            id={inputId}
-            name="adminPassword"
-            type="password"
-            maxLength={maxLength}
-            value={value}
-            onChange={(event) => {
-              setValue(event.target.value);
-              if (error) setError('');
-            }}
-            placeholder="輸入管理密碼"
-            autoComplete="current-password"
-            readOnly={submitting}
-            aria-invalid={Boolean(error)}
-            aria-describedby={inputDescription}
-            className="w-full rounded-xl border border-surface-700 bg-surface-950/80 px-4 py-3 text-sm text-surface-100 outline-none transition-colors focus:border-primary-500/50 focus:ring-2 focus:ring-primary-500/30 read-only:cursor-not-allowed read-only:opacity-60"
-          />
+          <label htmlFor={inputId} className="block text-sm font-medium text-surface-200">管理密碼</label>
+          <div className={`relative ${error ? 'animate-shake' : ''}`}>
+            <input
+              ref={inputRef}
+              id={inputId}
+              name="adminPassword"
+              type={revealed ? 'text' : 'password'}
+              maxLength={maxLength}
+              value={value}
+              onChange={(event) => {
+                setValue(event.target.value);
+                if (error) setError('');
+              }}
+              autoComplete="current-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              readOnly={submitting}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
+              className="field pr-12"
+            />
+            <button
+              type="button"
+              onClick={() => setRevealed(current => !current)}
+              aria-label={revealed ? '隱藏輸入內容' : '顯示輸入內容'}
+              className="icon-btn absolute inset-y-0 right-1 my-auto size-10"
+            >
+              {revealed ? <EyeOffIcon /> : <EyeIcon />}
+            </button>
+          </div>
+          {error ? <p id={errorId} role="alert" className="text-sm text-red-300">{error}</p> : null}
         </div>
-        {error ? (
-          <p id={errorId} role="alert" className="text-sm font-semibold text-red-300">
-            {error}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-3 pt-1">
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={submitting}
-            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            disabled={submitting || !value.trim()}
-            className="flex items-center gap-2 rounded-full bg-primary-700 px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          >
-            {submitting ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/70 border-t-transparent" aria-hidden />
-            ) : null}
-            <span>確認</span>
+        <div className="dialog-actions">
+          <button type="button" onClick={() => onClose(false)} disabled={submitting} className="btn btn-quiet">取消</button>
+          <button type="submit" disabled={submitting || !value.trim()} className="btn btn-primary">
+            {submitting ? <Spinner /> : null}確認
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }

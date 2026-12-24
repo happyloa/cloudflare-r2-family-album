@@ -46,3 +46,16 @@ it('marks the entry it adds and keeps the state already there', () => {
   expect(back).toHaveBeenCalledTimes(1);
   expect(result.current.preview.media).toBeNull();
 });
+
+it('waits for the closing preview to leave its entry before opening the next one', () => {
+  const next = { key: 'b.jpg', type: 'image' } as MediaFile;
+  const { result } = renderHook(() => useMediaPreview());
+  act(() => result.current.openPreview(photo, null));
+  act(() => result.current.closePreview());
+  act(() => result.current.openPreview(next, null));
+  expect(result.current.preview.media).toBeNull();
+  land(null);
+  expect(result.current.preview.media).toBe(next);
+  expect(window.history.state).toEqual({ [PREVIEW_ENTRY_KEY]: true });
+  expect(back).toHaveBeenCalledTimes(1);
+});

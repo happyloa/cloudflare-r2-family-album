@@ -1,26 +1,95 @@
 'use client';
 
-import { type DragEvent, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 
+import { formatFolderDate, parseFolderName } from '@/lib/folder-name';
+import { type FolderCover, loadFolderCover, onFolderCoverForgotten } from './folderCovers';
 import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
+import { CheckIcon, ChevronDownIcon, FilmIcon, MoreIcon } from './icons';
 import { FolderItem } from './types';
 
 // 記住各年份分組的收合狀態（跨重新整理/導覽）
 const GROUP_STORAGE_KEY = 'familyAlbum.folderGroups.collapsed';
+const UNDATED = '其他';
+// 對應 globals.css 裡 .album-grid 在各寬度的欄數。
+const COLUMN_STEPS = [2, 3, 4, 6];
 
-/** 依名稱開頭的 4 位數年份分組（無年份者歸「其他」），年份新到舊。範圍選取也用這個順序，才會和畫面一致。 */
-export function groupFoldersByYear(folders: FolderItem[]) {
+/**
+ * 依名稱開頭的 4 位數年份分組（無年份者歸「其他」，一律放最後），預設年份新到舊。
+ * 範圍選取也用這個順序，才會和畫面一致。
+ */
+export function groupFoldersByYear(folders: FolderItem[], oldestFirst = false) {
   const groups = new Map<string, FolderItem[]>();
   for (const folder of folders) {
-    const year = /^\d{4}/.exec(folder.name)?.[0] ?? '其他';
+    const year = /^\d{4}/.exec(folder.name)?.[0] ?? UNDATED;
     groups.set(year, [...(groups.get(year) ?? []), folder]);
   }
   return [...groups].sort(([a], [b]) => {
-    if (a === '其他') return 1;
-    if (b === '其他') return -1;
-    return b.localeCompare(a);
+    if (a === UNDATED) return 1;
+    if (b === UNDATED) return -1;
+    return oldestFirst ? a.localeCompare(b) : b.localeCompare(a);
   });
+}
+
+function firstGrapheme(text: string) {
+  if (typeof Intl.Segmenter !== 'function') return [...text][0] ?? '';
+  return new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }).segment(text)[Symbol.iterator]().next().value?.segment ?? '';
+}
+
+/** 接近畫面時才讀封面；沒有照片可用時，顯示名稱的第一個字。 */
+function AlbumCover({ prefix, title }: { prefix: string; title: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [cover, setCover] = useState<FolderCover | null>(null);
+  const [broken, setBroken] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setNear(true);
+      observer.disconnect();
+    }, { rootMargin: '400px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => onFolderCoverForgotten((forgotten) => { if (forgotten === prefix) setRevision((value) => value + 1); }), [prefix]);
+
+  useEffect(() => {
+    if (!near) return;
+    let cancelled = false;
+    loadFolderCover(prefix).then((next) => {
+      if (cancelled) return;
+      setCover(next);
+      setBroken(0);
+    }, () => { /* 封面只是裝飾，讀不到就維持文字版。 */ });
+    return () => { cancelled = true; };
+  }, [near, prefix, revision]);
+
+  const source = cover?.images[broken];
+  return (
+    <span ref={ref} className="album-cover" aria-hidden>
+      <span className="album-initial">{cover && !cover.images.length && cover.hasVideo ? <FilmIcon className="size-12" /> : firstGrapheme(title)}</span>
+      {source ? (
+        <img
+          key={source}
+          src={source}
+          alt=""
+          draggable={false}
+          decoding="async"
+          className="relative"
+          data-loaded={loaded ? '' : undefined}
+          onLoad={() => setLoaded(true)}
+          onError={() => { setLoaded(false); setBroken((index) => index + 1); }}
+        />
+      ) : null}
+    </span>
+  );
 }
 
 export function FolderGrid({
@@ -29,6 +98,7 @@ export function FolderGrid({
   onEnter,
   isRootLevel = true,
   searching = false,
+  oldestFirst = false,
   isDragging,
   onDropItem,
   onItemDragStart,
@@ -43,6 +113,7 @@ export function FolderGrid({
   onEnter: (key: string) => void;
   isRootLevel?: boolean;
   searching?: boolean;
+  oldestFirst?: boolean;
   isDragging?: boolean;
   onDropItem?: (folderKey: string) => void;
   onItemDragStart?: (folderKey: string, event: DragEvent<HTMLElement>) => void;
@@ -69,50 +140,28 @@ export function FolderGrid({
     }
   }, [collapsedGroups]);
 
-  const folderGroups = useMemo(() => groupFoldersByYear(folders), [folders]);
+  const folderGroups = useMemo(() => groupFoldersByYear(folders, oldestFirst), [folders, oldestFirst]);
 
   if (!folders.length) return null;
 
   // 搜尋時顯示所有符合的群組，不更動原本的收合偏好。
-  const isGroupExpanded = (year: string) =>
-    searching || (collapsedGroups[year] !== undefined ? !collapsedGroups[year] : true);
-  const toggleGroup = (year: string) =>
-    setCollapsedGroups((prev) => ({ ...prev, [year]: isGroupExpanded(year) }));
-
-  // 全部展開 / 全部收合
+  const isGroupExpanded = (year: string) => searching || !collapsedGroups[year];
   const allExpanded = folderGroups.every(([year]) => isGroupExpanded(year));
-  const toggleAll = () => {
-    const next: Record<string, boolean> = {};
-    folderGroups.forEach(([year]) => {
-      next[year] = allExpanded; // 目前全展開 → 全收合（true）；否則全展開（false）
-    });
-    setCollapsedGroups(next);
-  };
-
-  const handleDrop = (event: DragEvent<HTMLElement>, folderKey: string) => {
-    if (!isDragging) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setDropTarget(null);
-    onDropItem?.(folderKey);
-  };
+  const toggleAll = () => setCollapsedGroups(Object.fromEntries(folderGroups.map(([year]) => [year, allExpanded])));
 
   const renderCard = (folder: FolderItem) => {
     const id = makeSelectionId(folder.key, true);
+    const name = folder.name || '未命名';
+    const { title, date } = parseFolderName(name);
     const selected = isAdmin && isSelected(id);
-    const isDropping = dropTarget === folder.key;
     const interactions = interactionsFor({ key: folder.key, isFolder: true }, () => onEnter(folder.key));
 
     return (
       <article
         key={folder.key}
-        className={`group relative min-w-0 rounded-lg border bg-surface-900/50 transition-colors hover:bg-surface-800/60 ${
-          selected
-            ? 'border-primary-500 ring-2 ring-primary-500/60'
-            : isDropping
-              ? 'border-primary-400 ring-2 ring-primary-400/60'
-              : 'border-transparent hover:border-surface-700'
-        }`}
+        className="album-card"
+        data-selected={selected || undefined}
+        data-drop={dropTarget === folder.key || undefined}
         draggable={isAdmin}
         {...interactions.card}
         onDragStart={(event) => {
@@ -127,133 +176,113 @@ export function FolderGrid({
           event.dataTransfer.dropEffect = 'move';
           if (dropTarget !== folder.key) setDropTarget(folder.key);
         }}
-        onDragLeave={() => {
-          if (dropTarget === folder.key) setDropTarget(null);
+        onDragLeave={(event) => {
+          if (dropTarget === folder.key && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
         }}
-        onDrop={(event) => handleDrop(event, folder.key)}
+        onDrop={(event) => {
+          if (!isDragging) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDropTarget(null);
+          onDropItem?.(folder.key);
+        }}
       >
         <button
           type="button"
           {...interactions.button}
-          className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70 ${isAdmin ? 'pl-10 pr-10' : ''}`}
+          className="album-open"
           aria-label={
             isDragging
-              ? `將項目移動到 ${folder.name || '未命名'} 資料夾`
+              ? `將項目移動到 ${name} 資料夾`
               : isAdmin && selectionMode
-                ? `${selected ? '取消選取' : '選取'}資料夾 ${folder.name || '未命名'}`
-                : `開啟資料夾 ${folder.name || '未命名'}`
+                ? `${selected ? '取消選取' : '選取'}資料夾 ${name}`
+                : `開啟資料夾 ${name}`
           }
         >
-          <span
-            className="flex size-6 flex-shrink-0 items-center justify-center text-surface-400"
-            aria-hidden
-          >
-            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3V7Z" />
-            </svg>
+          <span className="album-stack block">
+            <span className="album-sheet album-sheet-2" aria-hidden />
+            <span className="album-sheet album-sheet-1" aria-hidden />
+            <AlbumCover prefix={folder.key} title={title} />
           </span>
-          <span className="min-w-0 flex-1 break-words text-sm font-medium text-surface-200">{folder.name || '未命名'}</span>
+          <span className="mt-3 block">
+            <span className="line-clamp-2 text-[15px] leading-[1.375rem] font-medium break-words text-surface-100">{title}</span>
+            {date ? <span className="mt-0.5 block text-[13px] leading-5 text-surface-400 tabular-nums">{formatFolderDate(date, { year: !isRootLevel })}</span> : null}
+          </span>
         </button>
 
         {isAdmin ? (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleSelect(id);
-            }}
-            onTouchStart={(event) => event.stopPropagation()}
-            className={`absolute left-2.5 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all duration-150 cursor-pointer focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
-              selected
-                ? 'border-primary-400 bg-primary-500 text-surface-950'
-                : `border-white/70 bg-surface-900/60 text-transparent [@media(hover:none)]:opacity-100 ${selectionMode ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`
-            }`}
-            aria-label={`${selected ? '取消選取' : '選取'} ${folder.name || '未命名'}`}
-            aria-pressed={selected}
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          </button>
-        ) : null}
-
-        {isAdmin ? (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onContextMenu(event, { key: folder.key, isFolder: true });
-            }}
-            onTouchStart={(event) => event.stopPropagation()}
-            className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full text-surface-300 opacity-0 transition-all duration-150 hover:bg-surface-900/70 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 [@media(hover:none)]:opacity-100 cursor-pointer"
-            aria-label={`更多操作 ${folder.name || '未命名'}`}
-          >
-            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
-              <circle cx="12" cy="5" r="1.6" />
-              <circle cx="12" cy="12" r="1.6" />
-              <circle cx="12" cy="19" r="1.6" />
-            </svg>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleSelect(id);
+              }}
+              onTouchStart={(event) => event.stopPropagation()}
+              className="tile-control tile-check mt-2.5"
+              aria-label={`${selected ? '取消選取' : '選取'} ${name}`}
+              aria-pressed={selected}
+            >
+              <CheckIcon key={String(selected)} className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onContextMenu(event, { key: folder.key, isFolder: true });
+              }}
+              onTouchStart={(event) => event.stopPropagation()}
+              className="tile-control tile-more mt-2.5"
+              aria-label={`更多操作 ${name}`}
+            >
+              <MoreIcon />
+            </button>
+          </>
         ) : null}
       </article>
     );
   };
 
   return (
-    <div className="space-y-4 border-b border-surface-700/50 pb-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h3 className="text-sm font-medium text-surface-300">資料夾</h3>
-          <span className="text-xs text-surface-500">
-            {folders.length} 個
-          </span>
-        </div>
-        {isRootLevel && folderGroups.length > 1 && !searching ? (
-          <button
-            type="button"
-            onClick={toggleAll}
-            className="rounded-lg border border-surface-700 px-3 py-1.5 text-xs font-semibold text-surface-300 transition-colors hover:border-primary-500/50 hover:text-primary-100 cursor-pointer"
-          >
-            {allExpanded ? '全部收合' : '全部展開'}
-          </button>
-        ) : null}
-      </div>
-
-      {!isRootLevel ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{folders.map(renderCard)}</div>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6 lg:grid-cols-3">
-          {folderGroups.map(([year, groupFolders]) => {
-            const expanded = isGroupExpanded(year);
-            return (
-              <div key={year} className="min-w-0 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(year)}
-                  aria-expanded={expanded}
-                  disabled={searching}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-1 text-left text-surface-400 transition-colors hover:text-primary-200"
-                >
-                  <div className="flex items-center gap-3">
-                    <h4 className="text-sm font-medium">{year === '其他' ? '其他未分類' : `${year} 年`}</h4>
-                    <span className="text-xs text-surface-500">{groupFolders.length}</span>
-                  </div>
-                  <span
-                    className={`flex size-6 items-center justify-center transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+    <section aria-labelledby="folder-section-title" data-selecting={selectionMode || undefined}>
+      <h2 id="folder-section-title" className="sr-only">相簿</h2>
+      <div className="album-grid">
+        {!isRootLevel ? folders.map(renderCard) : folderGroups.map(([year, groupFolders], index) => {
+          const expanded = isGroupExpanded(year);
+          // 欄數不足一列的年份只佔自己需要的寬度，幾個小年份可以並排，不留一大塊空白。
+          const spans = Object.fromEntries(COLUMN_STEPS.map((columns) => [
+            `--span-${columns}`,
+            index === 0 && folderGroups.length > 1 ? Math.max(Math.min(groupFolders.length, columns), Math.min(2, columns)) : Math.min(Math.max(groupFolders.length, 1), columns)
+          ]));
+          return (
+            <div key={year} className="album-group" style={spans as CSSProperties}>
+              <header className="relative border-t border-hairline pt-3">
+                <h3 className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups((previous) => ({ ...previous, [year]: expanded }))}
+                    aria-expanded={expanded}
+                    disabled={searching}
+                    className="group flex min-h-11 items-baseline gap-2.5 rounded-md text-left"
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </span>
-                </button>
-                {expanded ? (
-                  <div className="space-y-2">{groupFolders.map(renderCard)}</div>
+                    <span className={year === UNDATED ? 'text-xl leading-10 font-medium text-surface-100' : 'text-[1.75rem] leading-10 font-light text-surface-50 tabular-nums sm:text-[2rem]'}>
+                      {year === UNDATED ? '其他相簿' : year}
+                    </span>{' '}
+                    <span className="text-[13px] whitespace-nowrap text-surface-400 tabular-nums">{groupFolders.length} 本</span>
+                    {searching ? null : <ChevronDownIcon className={`size-4 self-center text-surface-500 transition-transform duration-300 group-hover:text-surface-200 ${expanded ? '' : '-rotate-90'}`} />}
+                  </button>
+                </h3>
+                {index === 0 && folderGroups.length > 1 && !searching ? (
+                  <button type="button" onClick={toggleAll} className="link-btn absolute top-3 right-0 min-h-11 text-[13px] whitespace-nowrap">
+                    {allExpanded ? '全部收合' : '全部展開'}
+                  </button>
                 ) : null}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+              </header>
+              {expanded ? groupFolders.map(renderCard) : null}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -11,6 +11,19 @@ import { BUCKET_LIMIT_BYTES } from '@/lib/constants';
 import { MediaFile, MessageTone } from '../types';
 import type { ConfirmFn } from './useDialogs';
 
+export type UploadStatus = {
+  phase: 'preparing' | 'uploading' | 'finishing';
+  count: number;
+  /** 0–100；無法計算時為 null。 */
+  progress: number | null;
+  prefix: string;
+};
+export type UploadIssue = { name: string; error: string };
+export type UploadIssues = { items: (UploadIssue & { id: number })[]; /** 有檔案沒通過檢查時，伺服器整批都不收。 */ rejected: boolean };
+const NO_ISSUES: UploadIssues = { items: [], rejected: false };
+// 同一批可能有同名檔案，用順序當 id。
+const listIssues = (items: UploadIssue[], rejected: boolean): UploadIssues => ({ items: items.map((item, id) => ({ ...item, id })), rejected });
+
 // 整批被拒時列出前幾個未通過檢查的檔案與原因，使用者才知道要拿掉哪個檔案。
 function describeUploadFailure(response: UploadResult) {
   if (response.status === 401) return '管理模式已逾時，請重新輸入密碼後再試一次。';
@@ -48,10 +61,11 @@ type UseDropUploadProps = {
   refreshUsage: (force?: boolean) => void | Promise<void>;
   loadMedia: (prefix?: string, options?: { silent?: boolean }) => Promise<void>;
   upsertLocalItems: (items: { files?: MediaFile[]; prefix?: string }) => void;
+  onContentChanged?: (prefixes: string[]) => void;
 };
 
 /**
- * useDropUpload Hook: 把檔案拖到頁面任意處即上傳，並提供整頁上傳覆蓋層所需狀態。
+ * useDropUpload Hook: 把檔案拖到頁面任意處即上傳，並提供拖放提示與上傳進度卡片所需狀態。
  * - internalDragRef：站內媒體/資料夾拖曳期間設為 true，避免誤判為外部拖檔
  * - handleDroppedFiles：也供「＋ 新增 → 上傳檔案」的隱藏 input 重用
  */
@@ -65,11 +79,12 @@ export function useDropUpload({
   usageBytes,
   refreshUsage,
   loadMedia,
-  upsertLocalItems
+  upsertLocalItems,
+  onContentChanged
 }: UseDropUploadProps) {
   const [dropActive, setDropActive] = useState(false);
-  const [dropUploading, setDropUploading] = useState(false);
-  const [dropProgress, setDropProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState<UploadStatus | null>(null);
+  const [uploadIssues, setUploadIssues] = useState<UploadIssues>(NO_ISSUES);
   const dragCounter = useRef(0);
   const internalDragRef = useRef(false);
   const uploadInFlightRef = useRef(false);
@@ -89,6 +104,7 @@ export function useDropUpload({
       }
 
       uploadInFlightRef.current = true;
+      setUploadIssues(NO_ISSUES);
       try {
         const allowed = await requestAdminToken('請輸入管理密碼以上傳');
         if (!allowed) return;
@@ -122,10 +138,9 @@ export function useDropUpload({
         }
 
         // 伺服器檢查的是實際收到的檔案，所以先壓縮，再用壓縮後的大小檢查單檔、總量與容量。
-        setDropUploading(true);
-        setDropProgress(0);
+        const uploadPrefix = currentPrefix;
+        setUploadStatus({ phase: 'preparing', count: selected.length, progress: null, prefix: uploadPrefix });
         const prepared = await prepareUploadFiles(selected);
-        setDropUploading(false);
 
         const within = prepared.filter(fitsSizeLimit);
         const oversized = prepared.length - within.length;
@@ -152,9 +167,10 @@ export function useDropUpload({
           if (!ok) return;
         }
 
-        setDropUploading(true);
-        setDropProgress(0);
-        const uploadPrefix = currentPrefix;
+        const report = (progress: number | null) =>
+          // 檔案送完後伺服器還要寫入 R2，進度停在 100% 會像當掉。
+          setUploadStatus({ phase: progress === 100 ? 'finishing' : 'uploading', count: within.length, progress, prefix: uploadPrefix });
+        report(0);
         let response: UploadResult;
         try {
           response = await uploadFiles({
@@ -162,10 +178,11 @@ export function useDropUpload({
             path: uploadPrefix,
             adminToken: adminTokenRef.current,
             onUnauthorized: clearAdminSession,
-            onProgress: (percent) => setDropProgress(percent ?? 0)
+            onProgress: report
           });
         } catch (error) {
           // 連線中斷或逾時時，伺服器可能已寫入部分檔案，先重抓清單與容量對帳。
+          onContentChanged?.([uploadPrefix]);
           try { await loadMedia(uploadPrefix, { silent: true }); } catch { /* 保留下面的上傳錯誤訊息。 */ }
           void refreshUsage();
           pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
@@ -174,9 +191,11 @@ export function useDropUpload({
 
         // 伺服器只在整批拒收或全部寫入失敗時回錯誤狀態。
         if (!response.ok) {
+          setUploadIssues(listIssues(response.details, true));
           pushMessage(describeUploadFailure(response), 'error');
           return;
         }
+        onContentChanged?.([uploadPrefix]);
 
         await loadMedia(uploadPrefix, { silent: true });
         upsertLocalItems({ files: response.media, prefix: uploadPrefix });
@@ -198,6 +217,7 @@ export function useDropUpload({
         }
 
         if (remainingCount > 0) {
+          setUploadIssues(listIssues(response.failures, false));
           const failedNames = response.failures.slice(0, 2).map((failure) => failure.name).join('、');
           const failedSuffix = failedNames ? `（${failedNames}${response.failures.length > 2 ? ' 等' : ''}）` : '';
           pushMessage(
@@ -212,11 +232,19 @@ export function useDropUpload({
         pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
       } finally {
         uploadInFlightRef.current = false;
-        setDropUploading(false);
+        setUploadStatus(null);
       }
     },
-    [currentPrefix, adminTokenRef, requestAdminToken, clearAdminSession, pushMessage, confirm, usageBytes, refreshUsage, loadMedia, upsertLocalItems]
+    [currentPrefix, adminTokenRef, requestAdminToken, clearAdminSession, pushMessage, confirm, usageBytes, refreshUsage, loadMedia, upsertLocalItems, onContentChanged]
   );
+
+  const uploading = uploadStatus !== null;
+  useEffect(() => {
+    if (!uploading) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [uploading]);
 
   useEffect(() => {
     // 只接受「從外部拖入的檔案」：必須帶 Files 型別，且非站內拖曳
@@ -263,5 +291,7 @@ export function useDropUpload({
     };
   }, [handleDroppedFiles]);
 
-  return { dropActive, dropUploading, dropProgress, internalDragRef, handleDroppedFiles };
+  const dismissUploadIssues = useCallback(() => setUploadIssues(NO_ISSUES), []);
+
+  return { dropActive, uploadStatus, uploadIssues, dismissUploadIssues, internalDragRef, handleDroppedFiles };
 }

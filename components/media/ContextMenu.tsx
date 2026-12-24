@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export type ContextMenuItem =
   | {
       type?: 'item';
       label: string;
-      icon?: string;
+      icon?: ReactNode;
       danger?: boolean;
       onSelect: () => void;
     }
@@ -26,7 +26,7 @@ export function ContextMenu({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x, y });
+  const [pos, setPos] = useState({ x, y, originX: 0, originY: 0 });
 
   // 開啟時先以游標位置定位，再根據實際尺寸夾擠回視窗內
   useLayoutEffect(() => {
@@ -35,9 +35,10 @@ export function ContextMenu({
     if (!el) return;
     const { offsetWidth: w, offsetHeight: h } = el;
     const margin = 8;
-    const nextX = Math.min(x, window.innerWidth - w - margin);
-    const nextY = Math.min(y, window.innerHeight - h - margin);
-    setPos({ x: Math.max(margin, nextX), y: Math.max(margin, nextY) });
+    const nextX = Math.max(margin, Math.min(x, document.documentElement.clientWidth - w - margin));
+    const nextY = Math.max(margin, Math.min(y, window.innerHeight - h - margin));
+    // 從點下去的位置展開，選單被推回畫面內時也看得出是哪裡叫出來的。
+    setPos({ x: nextX, y: nextY, originX: x - nextX, originY: y - nextY });
   }, [open, x, y]);
 
   // 開啟時把 focus 移入選單、補上方向鍵在項目間移動；關閉時把焦點還給觸發前的元素，
@@ -58,6 +59,7 @@ export function ContextMenu({
     };
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
         return;
       }
@@ -101,30 +103,27 @@ export function ContextMenu({
       ref={ref}
       role="menu"
       tabIndex={-1}
-      className="fixed z-[60] min-w-[200px] overflow-hidden rounded-2xl border border-surface-700/70 bg-surface-900/95 py-1.5 shadow-2xl ring-1 ring-white/5 backdrop-blur-md animate-modal-content-in"
-      style={{ left: pos.x, top: pos.y }}
+      className="menu fixed z-[60] min-w-52"
+      style={{ left: pos.x, top: pos.y, transformOrigin: `${pos.originX}px ${pos.originY}px` }}
       onContextMenu={(event) => event.preventDefault()}
     >
       {items.map((item, index) => {
         if (item.type === 'separator') {
-          return <div key={`sep-${index}`} className="my-1 h-px bg-surface-700/60" />;
+          return <div key={`sep-${index}`} className="my-1.5 h-px bg-hairline" />;
         }
         return (
           <button
             key={item.label}
             role="menuitem"
             type="button"
-            className={`flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium transition-colors ${
-              item.danger
-                ? 'text-red-300 hover:bg-red-500/15'
-                : 'text-surface-100 hover:bg-primary-500/15 hover:text-primary-100'
-            }`}
+            className="menu-item"
+            data-danger={item.danger || undefined}
             onClick={() => {
               onClose();
               item.onSelect();
             }}
           >
-            {item.icon ? <span className="w-5 text-center text-base leading-none" aria-hidden>{item.icon}</span> : null}
+            {item.icon}
             <span>{item.label}</span>
           </button>
         );

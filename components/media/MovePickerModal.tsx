@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { useBackdropClose } from './hooks/useBackdropClose';
-import { useFocusTrap } from './hooks/useFocusTrap';
 import { getDepth, getPathTrail } from '@/lib/path';
+import { Dialog, DialogHeader, Spinner } from './Dialog';
+import { usePresence } from './hooks/usePresence';
+import { ChevronRightIcon, FolderIcon, HomeIcon } from './icons';
 import { fetchListingPage } from './listing';
 import { FolderItem, MediaTarget } from './types';
-
 
 const FOLDER_PAGE_SIZE = 100;
 
@@ -20,6 +20,7 @@ function mergeFolders(current: FolderItem[], incoming: FolderItem[]) {
 
   return Array.from(foldersByKey.values());
 }
+
 /**
  * MovePickerModal: 以資料夾瀏覽方式選擇移動目的地（取代輸入路徑）
  * 單一移動與批次移動共用。會擋掉「移到自己/子資料夾」與超過層數的目的地。
@@ -51,12 +52,10 @@ export function MovePickerModal({
   const loadedPrefixRef = useRef<string | null>(null);
   const loadingMoreRef = useRef(false);
   const resettingPrefixRef = useRef(false);
-  const dialogRef = useFocusTrap<HTMLDivElement>(open, {
-    onEscape: () => { if (!submitting) onCancel(); }
-  });
+  // 關閉後呼叫端會清空 items，離場動畫仍顯示原本的內容。
+  const { shown, closing } = usePresence(open ? items : null);
   const titleId = useId();
   const descriptionId = useId();
-  const backdrop = useBackdropClose();
 
   const movingFolder = items.some((item) => item.isFolder);
   const sourceFolderKeys = useMemo(
@@ -117,7 +116,6 @@ export function MovePickerModal({
     setBrowsePrefix(prefix);
   }, [browsePrefix]);
 
-
   useEffect(() => {
     return () => {
       requestVersionRef.current += 1;
@@ -154,7 +152,7 @@ export function MovePickerModal({
 
   const trail = useMemo(() => [{ label: '根目錄', key: '' }, ...getPathTrail(browsePrefix)], [browsePrefix]);
 
-  if (!open) return null;
+  if (!shown) return null;
 
   const isSourceOrDescendant = (folderKey: string) =>
     sourceFolderKeys.some((src) => folderKey === src || folderKey.startsWith(`${src}/`));
@@ -175,164 +173,113 @@ export function MovePickerModal({
     }
   };
 
-  const handleCancel = () => {
-    if (!submitting) onCancel();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-[70] flex min-h-screen w-screen items-center justify-center bg-surface-950/90 p-4 backdrop-blur-md animate-modal-backdrop-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      aria-busy={submitting}
-      onMouseDown={backdrop.onMouseDown}
-      onClick={(event) => {
-        if (backdrop.isBackdropClick(event)) handleCancel();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className="flex max-h-[calc(100dvh-2rem)] w-[min(480px,92vw)] flex-col gap-4 overflow-y-auto rounded-3xl border border-surface-700/50 bg-surface-900/95 p-6 shadow-2xl animate-modal-content-in"
-      >
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.15em] text-primary-400">移動到</p>
-          <h3 id={titleId} className="text-lg font-semibold text-white">
-            移動 {items.length} 個項目
-          </h3>
-          <p id={descriptionId} className="text-sm text-surface-400">
-            點選資料夾進入，再按「移動到這裡」。
-          </p>
-        </div>
+    <Dialog closing={closing} busy={submitting} size="md" labelledBy={titleId} describedBy={descriptionId} onClose={onCancel}>
+      <div className="flex flex-col gap-4">
+        <DialogHeader titleId={titleId} descriptionId={descriptionId} title={`移動 ${shown.length} 個項目`}>
+          點選資料夾進入，再按「移動到這裡」。
+        </DialogHeader>
 
         {/* 目的地麵包屑 */}
-        <nav aria-label="目的地路徑" className="flex flex-wrap items-center gap-1 rounded-xl border border-surface-700/50 bg-surface-950/50 px-3 py-2 text-sm">
-          {trail.map((crumb, index) => (
-            <span key={crumb.key} className="flex items-center">
-              {index > 0 ? <span className="mx-1 text-surface-600">/</span> : null}
-              <button
-                type="button"
-                onClick={() => browseTo(crumb.key)}
-                disabled={submitting}
-                aria-current={index === trail.length - 1 ? 'location' : undefined}
-                className="rounded-md px-1.5 py-0.5 font-medium text-surface-200 transition-colors hover:bg-surface-800 hover:text-primary-200 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              >
-                {index === 0 ? (
-                  <>
-                    <span aria-hidden="true">🏠</span> 根目錄
-                  </>
-                ) : (
-                  crumb.label
-                )}
-              </button>
-            </span>
-          ))}
+        <nav aria-label="目的地路徑" className="-mx-1.5 flex flex-wrap items-center text-sm">
+          {trail.map((crumb, index) => {
+            const isLast = index === trail.length - 1;
+            return (
+              <span key={crumb.key} className="flex min-w-0 items-center">
+                {index > 0 ? <ChevronRightIcon className="size-3.5 shrink-0 text-surface-500" /> : null}
+                <button
+                  type="button"
+                  onClick={() => browseTo(crumb.key)}
+                  disabled={submitting}
+                  aria-current={isLast ? 'location' : undefined}
+                  className={`flex min-h-9 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-medium transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-50 ${isLast ? 'text-surface-50' : 'text-surface-300'}`}
+                >
+                  {index === 0 ? <><HomeIcon className="size-4 shrink-0" />根目錄</> : <span className="truncate">{crumb.label}</span>}
+                </button>
+              </span>
+            );
+          })}
         </nav>
 
         {/* 子資料夾清單 */}
-        <div aria-label="可選擇的目的地資料夾" className="max-h-64 min-h-[120px] space-y-1 overflow-y-auto rounded-xl border border-surface-700/50 bg-surface-950/40 p-2">
+        <div aria-label="可選擇的目的地資料夾" className="h-[min(18rem,40dvh)] min-h-32 shrink-0 overflow-y-auto rounded-2xl bg-surface-950/60 p-1.5">
           {loading ? (
-            <div role="status" aria-live="polite" className="flex items-center justify-center py-10">
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-primary-400/40 border-t-primary-400" />
+            <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-primary-300">
+              <Spinner className="size-6" />
               <span className="sr-only">正在載入資料夾</span>
             </div>
           ) : loadError && !nextCursor ? (
-            <div className="flex min-h-[120px] flex-col items-center justify-center gap-3 px-4 text-center">
-              <p role="alert" className="text-sm text-red-200">
-                {loadError}
-              </p>
-              <button
-                type="button"
-                onClick={() => void loadFolders(browsePrefix)}
-                disabled={submitting}
-                className="cursor-pointer rounded-lg border border-red-300/40 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-100 transition-colors hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-              >
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+              <p role="alert" className="text-sm text-red-200">{loadError}</p>
+              <button type="button" onClick={() => void loadFolders(browsePrefix)} disabled={submitting} className="btn btn-quiet">
                 再試一次
               </button>
             </div>
           ) : (
-            <>
+            <div key={browsePrefix} className="animate-rise-in">
               {folders.length === 0 ? (
-            <p className="py-10 text-center text-sm text-surface-500">
+                <p className="px-4 py-12 text-center text-sm text-surface-400">
                   {nextCursor ? '目前載入的項目裡沒有資料夾，仍在載入剩餘項目。' : '此資料夾沒有子資料夾'}
                 </p>
-          ) : (
-            folders.map((folder) => {
-              const enterable = canEnter(folder.key);
-              const isSrc = isSourceOrDescendant(folder.key);
-              return (
-                <button
-                  key={folder.key}
-                  type="button"
-                  disabled={submitting || !enterable}
-                  onClick={() => enterable && browseTo(folder.key)}
-                  aria-label={`${folder.name || '未命名'}${isSrc ? '，來源資料夾，無法選擇' : !enterable ? '，已達最大層數' : '，進入資料夾'}`}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/10 hover:text-primary-100 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                >
-                  <span aria-hidden="true" className="text-lg leading-none">📂</span>
-                  <span className="min-w-0 flex-1 truncate">{folder.name || '未命名'}</span>
-                  {isSrc ? (
-                    <span className="text-xs text-surface-500">來源</span>
-                  ) : !enterable ? (
-                    <span className="text-xs text-surface-500">已達層數</span>
-                  ) : (
-                    <span className="text-surface-500">›</span>
-                  )}
-                </button>
-              );
-            })
+              ) : (
+                folders.map((folder) => {
+                  const enterable = canEnter(folder.key);
+                  const isSource = isSourceOrDescendant(folder.key);
+                  return (
+                    <button
+                      key={folder.key}
+                      type="button"
+                      disabled={submitting || !enterable}
+                      onClick={() => browseTo(folder.key)}
+                      aria-label={`${folder.name || '未命名'}${isSource ? '，來源資料夾，無法選擇' : !enterable ? '，已達最大層數' : '，進入資料夾'}`}
+                      className="group flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-surface-100 transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                    >
+                      <FolderIcon className="size-5 shrink-0 text-surface-400" />
+                      <span className="min-w-0 flex-1 truncate">{folder.name || '未命名'}</span>
+                      {isSource ? (
+                        <span className="text-xs text-surface-400">來源</span>
+                      ) : !enterable ? (
+                        <span className="text-xs text-surface-400">已達層數</span>
+                      ) : (
+                        <ChevronRightIcon className="size-4 text-surface-500 transition-transform group-hover:translate-x-0.5" />
+                      )}
+                    </button>
+                  );
+                })
               )}
               {nextCursor ? (
-                <div className="px-1 pb-1 pt-2">
+                <div className="p-1.5">
                   {loadError ? <p role="alert" className="pb-2 text-sm text-red-200">{loadError}</p> : null}
                   <button
                     type="button"
                     onClick={() => void loadFolders(browsePrefix, nextCursor)}
                     disabled={loadingMore || submitting}
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-surface-700/70 px-3 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-primary-500/60 hover:bg-primary-500/10 hover:text-primary-100 disabled:cursor-wait disabled:opacity-60"
+                    className="btn btn-quiet w-full"
                   >
-                    {loadingMore ? (
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-400/40 border-t-primary-400" aria-hidden />
-                    ) : null}
-                    <span>{loadingMore ? '載入中…' : loadError ? '再試一次' : '載入更多'}</span>
+                    {loadingMore ? <Spinner /> : null}
+                    {loadingMore ? '載入中…' : loadError ? '再試一次' : '載入更多'}
                   </button>
                 </div>
               ) : null}
-            </>
+            </div>
           )}
         </div>
 
-        <div className="space-y-1">
-          <p className="break-all text-xs text-surface-500">
-            目的地：<span className="font-semibold text-surface-300">{browsePrefix || '根目錄'}</span>
+        <div className="space-y-1 text-sm">
+          <p className="break-all text-surface-400">
+            目的地：<span className="font-medium text-surface-100">{browsePrefix || '根目錄'}</span>
           </p>
-          {targetTooDeep ? <p className="text-sm font-semibold text-red-300">移動後會超過 {maxDepth} 層</p> : null}
-          {targetIsSource ? <p className="text-sm font-semibold text-red-300">不能移動到自己或其子資料夾</p> : null}
+          {targetTooDeep ? <p className="text-red-300">移動後會超過 {maxDepth} 層</p> : null}
+          {targetIsSource ? <p className="text-red-300">不能移動到自己或其子資料夾</p> : null}
         </div>
 
-        <div className="flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={submitting}
-            className="rounded-full border border-surface-700 px-5 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-surface-500 hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={confirmDisabled}
-            className="flex items-center gap-2 rounded-full bg-primary-700 px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          >
-            {submitting ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/70 border-t-transparent" aria-hidden />
-            ) : null}
-            <span>移動到這裡</span>
+        <div className="dialog-actions">
+          <button type="button" onClick={onCancel} disabled={submitting} className="btn btn-quiet">取消</button>
+          <button type="button" onClick={handleConfirm} disabled={confirmDisabled} className="btn btn-primary">
+            {submitting ? <Spinner /> : null}移動到這裡
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

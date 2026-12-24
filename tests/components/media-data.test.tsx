@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useMediaData } from '@/components/media/hooks/useMediaData';
+import { sortFolders, useMediaData } from '@/components/media/hooks/useMediaData';
 
 // jsdom does not implement scrolling.
 beforeEach(() => { vi.stubGlobal('scrollTo', vi.fn()); });
@@ -16,7 +16,59 @@ const listing = (key: string, nextCursor: string | null = null, prefix = '') => 
   nextCursor,
 });
 
+it('sorts dated folders by the date in their name and keeps undated ones after them', () => {
+  const folders = ['2024-05-01春遊', '未整理', '2025-01-01跨年', '2024-12-31尾牙', '家庭照'].map(name => ({ key: name, name }));
+  const names = (dir: 'asc' | 'desc', key: 'date' | 'name' | 'size' = 'date') => sortFolders(folders, key, dir).map(folder => folder.name);
+  expect(names('desc').slice(0, 3)).toEqual(['2025-01-01跨年', '2024-12-31尾牙', '2024-05-01春遊']);
+  expect(names('asc').slice(0, 3)).toEqual(['2024-05-01春遊', '2024-12-31尾牙', '2025-01-01跨年']);
+  expect(names('asc').slice(3)).toEqual(names('desc').slice(3));
+  expect(names('desc', 'name')).toEqual([...names('asc', 'name')].reverse());
+  expect(names('asc', 'size')).toEqual(names('desc', 'size'));
+});
+
 describe('media listing reconciliation', () => {
+  it('shows a visited parent at once with its search and scroll position, then refreshes it', async () => {
+    const scrollTo = vi.mocked(window.scrollTo);
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setSearchQuery('first'));
+
+    vi.stubGlobal('scrollY', 640);
+    fetchMock.mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files.map(file => file.key)).toEqual(['trip/photo.jpg']));
+    expect(result.current.searchQuery).toBe('');
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+    fetchMock.mockResolvedValueOnce(listing('newer.jpg'));
+    act(() => result.current.setCurrentPrefix(''));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.files.map(file => file.key)).toEqual(['first.jpg']);
+    expect(result.current.searchQuery).toBe('first');
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    await waitFor(() => expect(result.current.files.map(file => file.key)).toEqual(['newer.jpg']));
+  });
+
+  it('starts from a fresh listing once the remembered ones are forgotten', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setCurrentPrefix('trip'));
+    await waitFor(() => expect(result.current.files).toHaveLength(1));
+
+    act(() => result.current.forgetListings());
+    fetchMock.mockResolvedValueOnce(listing('first.jpg'));
+    act(() => result.current.setCurrentPrefix(''));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.files).toEqual([]);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  });
+
   it('loads every page before showing a folder, so the newest photo and later folders are there from the start', async () => {
     const photo = (key: string, lastModified: string) => ({ key, url: `/test-media/${key}`, type: 'image', lastModified });
     const fetchMock = vi.fn()

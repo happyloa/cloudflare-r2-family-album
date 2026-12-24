@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 const password = 'album-isolated-test-password';
 const photo = (key: string, size = 100) => ({ key, size, url: `/test-media/${encodeURIComponent(key)}`, type: key.endsWith('.mp4') ? 'video' : 'image', lastModified: '2026-10-01T00:00:00Z' });
 
-async function fixture(page: Page, paginated = false) {
+async function fixture(page: Page, paginated = false, names = ['photo.jpg', 'unsupported.heic', 'video.mp4']) {
   const folders = new Set(['2025旅行', '2025旅行/目的地', '2024回憶']);
-  const files = new Map(['photo.jpg', 'unsupported.heic', 'video.mp4'].map(key => [key, photo(key)]));
+  const files = new Map(names.map(key => [key, photo(key)]));
   if (paginated) for (let index = 0; index < 52; index++) files.set(`extra-${index}.jpg`, { ...photo(`extra-${index}.jpg`), lastModified: new Date(Date.UTC(2026, 10, 1, 0, index)).toISOString() });
   const mutations: string[] = [];
   const trash = new Map<string, ReturnType<typeof photo> & { originalKey: string; trashedAt: string; expiresAt: string }>();
@@ -345,6 +345,12 @@ test('selection, batch move and maximum-depth controls', async ({ page }) => {
     if (await page.evaluate(() => matchMedia('(hover:none)').matches)) await article.getByRole('button', { name: `選取 ${name}`, exact: true }).tap();
     else { await article.hover(); await article.getByRole('button', { name: `選取 ${name}`, exact: true }).click(); }
   }
+  // 用 Esc 取消移動只關掉視窗，選好的項目要留著。
+  await page.getByRole('button', { name: '移動', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('已選取 2 項')).toBeVisible();
   await page.getByRole('button', { name: '移動', exact: true }).click();
   await page.getByRole('button', { name: '2025旅行，進入資料夾' }).click();
   await page.getByRole('button', { name: '目的地，進入資料夾' }).click();
@@ -440,6 +446,8 @@ test('loads Noto Sans TC once the page is interactive', async ({ page }) => {
 
 test('desktop drag moves media to a folder', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '手機以觸控多選與移動視窗操作。');
+  // dragTo 會在按下滑鼠後才捲動找目標，起點就不在來源上；視窗要高到兩者同時看得到。
+  await page.setViewportSize({ width: 1280, height: 1100 });
   const state = await fixture(page); await page.goto('/'); await login(page);
   const source = page.locator('article').filter({ has: page.getByRole('button', { name: '預覽媒體 photo.jpg', exact: true }) });
   const target = page.locator('article').filter({ has: page.getByRole('button', { name: '開啟資料夾 2024回憶', exact: true }) });
@@ -454,6 +462,119 @@ test('desktop drag moves media to a folder', async ({ page }, testInfo) => {
     return event.defaultPrevented;
   });
   expect(accepted).toBe(true);
+});
+
+test('the strip shown while dragging accepts drops when folders are out of view', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', '手機以觸控多選與移動視窗操作。');
+  const state = await fixture(page); await page.goto('/'); await login(page);
+  const strip = page.locator('[data-drop-strip]');
+  await expect(strip).toHaveCount(0);
+  await page.getByRole('button', { name: '預覽媒體 photo.jpg', exact: true }).hover();
+  await page.mouse.down();
+  await page.mouse.move(640, 400, { steps: 4 });
+  await strip.getByText('2024回憶').locator('..').hover();
+  await page.mouse.up();
+  await expect.poll(() => state.files.has('2024回憶/photo.jpg')).toBe(true);
+  await expect(strip).toHaveCount(0);
+});
+
+test('animated preview opens, changes photos and closes back onto the grid', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await fixture(page, false, Array.from({ length: 12 }, (_, index) => `photo-${index}.jpg`)); await page.goto('/');
+  // 連點排序會略過前一段轉場，不該留下錯誤或卡住畫面。
+  await page.getByRole('button', { name: '名稱', exact: true }).click();
+  await page.getByRole('button', { name: '改為遞增' }).click();
+  await expect(page.getByRole('button', { name: '改為遞減' })).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-tile-transition');
+
+  await page.getByRole('button', { name: '預覽媒體 photo-0.jpg', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByText('3 / 12', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.lightbox')).toHaveCount(0);
+
+  const last = page.getByRole('button', { name: /^預覽媒體/ }).nth(2);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  expect(await page.locator('[data-media-key]').evaluateAll(tiles => tiles.filter(tile => getComputedStyle(tile).opacity !== '1').length)).toBe(0);
+
+  await last.click(); await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.lightbox')).toHaveCount(0);
+  await expect(page).toHaveURL('/');
+  expect(errors).toEqual([]);
+});
+
+test('preview zoom resets between photos and extra clicks do not close it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await fixture(page, false, Array.from({ length: 4 }, (_, index) => `photo-${index}.jpg`)); await page.goto('/');
+  const dialog = page.getByRole('dialog');
+  const current = page.locator('.lightbox-slide[data-current] .lightbox-media');
+  // offsetWidth 是整數，比例取到小數第二位再比較。
+  const scale = () => current.evaluate(element => Math.round(element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth * 100) / 100);
+
+  // 連點縮圖只會打開預覽，第二下不會把它關掉或放大。
+  await page.getByRole('button', { name: /^預覽媒體/ }).first().dblclick();
+  await expect(dialog).toBeVisible();
+  await expect.poll(scale).toBe(1);
+
+  await page.keyboard.press('+');
+  await expect.poll(scale).toBeGreaterThan(1.2);
+  await page.keyboard.press('Escape');
+  await expect.poll(scale).toBe(1);
+  await expect(dialog).toBeVisible();
+
+  await page.keyboard.press('+');
+  await expect.poll(scale).toBeGreaterThan(1.2);
+  await dialog.getByRole('button', { name: '下一個', exact: true }).click();
+  await expect(dialog.getByText('2 / 4', { exact: true })).toBeVisible();
+  await expect.poll(scale).toBe(1);
+  await dialog.getByRole('button', { name: '上一個', exact: true }).click();
+  await expect(dialog.getByText('1 / 4', { exact: true })).toBeVisible();
+  await expect.poll(scale).toBe(1);
+
+  // 到最後一張仍在原處多點幾下，不會點到背景。
+  const next = (await dialog.getByRole('button', { name: '下一個', exact: true }).boundingBox())!;
+  for (let index = 0; index < 6; index++) await page.mouse.click(next.x + next.width / 2, next.y + next.height / 2);
+  await expect(dialog.getByText('4 / 4', { exact: true })).toBeVisible();
+});
+
+test('dialogs keep their width and dock actions stay on screen', async ({ page }) => {
+  await fixture(page); await page.setViewportSize({ width: 1280, height: 800 }); await page.goto('/');
+  await page.getByRole('button', { name: '啟用管理模式' }).click();
+  await expect(page.getByLabel('管理密碼', { exact: true })).toBeVisible();
+  expect((await page.getByRole('dialog').boundingBox())!.width).toBeLessThanOrEqual(480);
+  await page.keyboard.press('Escape');
+  await login(page);
+
+  const article = page.locator('article').filter({ has: page.getByText('photo.jpg', { exact: true }) });
+  await article.hover(); await article.getByRole('button', { name: '選取 photo.jpg', exact: true }).click();
+  for (const width of [320, 360, 768]) {
+    await page.setViewportSize({ width, height: 640 });
+    const remove = (await page.getByRole('button', { name: '刪除', exact: true }).boundingBox())!;
+    expect(remove.x + remove.width).toBeLessThanOrEqual(width);
+  }
+
+  // 橫向手機放不下整個視窗，確認按鈕仍要直接看得到。
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole('button', { name: '移動', exact: true }).click();
+  await expect(page.getByRole('button', { name: '2025旅行，進入資料夾' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移動到這裡' })).toBeInViewport({ ratio: 1 });
+});
+
+test('reloading a long folder returns to the same place', async ({ page }) => {
+  await fixture(page, true); await page.goto('/');
+  await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const before = await page.evaluate(() => window.scrollY);
+  await page.getByRole('button', { name: /^預覽媒體/ }).last().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
+  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(20);
 });
 
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {

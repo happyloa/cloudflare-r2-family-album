@@ -3,7 +3,8 @@ import { useEffect, useRef, type RefObject } from 'react';
 type DialogOptions = {
   onEscape?: () => void;
   initialFocus?: RefObject<HTMLElement | null>;
-  returnFocus?: HTMLElement | null;
+  /** 關閉後焦點要回到哪裡；預覽會換張，所以在關閉當下才決定。 */
+  returnFocus?: () => HTMLElement | null;
 };
 
 // 多個對話框重疊時，只有最上層處理鍵盤，全部關閉後才解鎖頁面捲動。
@@ -15,7 +16,7 @@ const FOCUSABLE_SELECTOR =
 function getFocusableElements(container: HTMLElement | null) {
   if (!container) return [];
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true'
+    (element) => !element.hasAttribute('disabled') && !element.closest('[inert], [aria-hidden="true"]')
   );
 }
 
@@ -31,7 +32,7 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(active: boolea
     const id = Symbol();
     dialogStack.push(id);
     document.body.classList.add('modal-open');
-    const previouslyFocused = optionsRef.current.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusTimer = window.setTimeout(() => {
       if (dialogStack.at(-1) !== id) return;
       const initial = optionsRef.current.initialFocus?.current ?? getFocusableElements(containerRef.current)[0];
@@ -84,9 +85,9 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(active: boolea
       const wasTop = dialogStack.at(-1) === id;
       dialogStack.splice(dialogStack.indexOf(id), 1);
       if (dialogStack.length === 0) document.body.classList.remove('modal-open');
-      if (wasTop && previouslyFocused?.isConnected) {
-        previouslyFocused.focus({ preventScroll: true });
-      }
+      if (!wasTop) return;
+      const target = optionsRef.current.returnFocus?.() ?? previouslyFocused;
+      if (target?.isConnected) target.focus({ preventScroll: true });
     };
   }, [active]);
 

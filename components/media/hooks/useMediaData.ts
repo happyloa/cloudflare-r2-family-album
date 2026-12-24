@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getMediaName } from '@/lib/media-name';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { parseFolderName } from '@/lib/folder-name';
+import { getMediaName } from '@/lib/media-name';
 import { sanitizePath } from '@/lib/path';
 import { fetchListingPage, ListingHttpError } from '../listing';
 import { PREVIEW_ENTRY_KEY } from './useMediaPreview';
 import { FolderItem, MediaFile, MediaTarget, MessageTone } from '../types';
 
-type FilterOption = 'all' | 'image' | 'video';
+export type FilterOption = 'all' | 'image' | 'video';
 export type SortKey = 'name' | 'date' | 'size';
 export type SortDir = 'asc' | 'desc';
 
@@ -58,6 +59,43 @@ function syncFolderInUrl(prefix: string) {
   window.history.pushState(state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
+const RELOAD_SCROLL_KEY = 'familyAlbum.reloadScroll';
+
+/** 重新整理前的捲動位置；不是重新整理、換了資料夾或瀏覽器不給存時回傳 null。 */
+function readReloadScroll(prefix: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(RELOAD_SCROLL_KEY) ?? 'null') as { prefix?: unknown; y?: unknown } | null;
+    const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    return entry?.type === 'reload' && saved?.prefix === prefix && typeof saved.y === 'number' ? saved.y : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveReloadScroll(prefix: string) {
+  try {
+    sessionStorage.setItem(RELOAD_SCROLL_KEY, JSON.stringify({ prefix, y: window.scrollY }));
+  } catch { /* 不能存就維持瀏覽器自己的還原。 */ }
+}
+
+type CachedListing = { files: MediaFile[]; folders: FolderItem[] };
+type FolderView = { scrollY: number; searchQuery: string; filter: FilterOption };
+
+/** 依日期排序時，名稱寫了日期的資料夾照日期排，其餘依名稱接在後面；依大小排序對資料夾沒有意義，一律依名稱。 */
+export function sortFolders(folders: FolderItem[], sortKey: SortKey, sortDir: SortDir) {
+  const direction = sortDir === 'asc' ? 1 : -1;
+  const byName = (a: FolderItem, b: FolderItem) => nameCollator.compare(a.name || '', b.name || '');
+  if (sortKey !== 'date') return [...folders].sort((a, b) => byName(a, b) * (sortKey === 'name' ? direction : 1));
+
+  const dates = new Map(folders.map((folder) => [folder.key, parseFolderName(folder.name || '').date]));
+  return [...folders].sort((a, b) => {
+    const [dateA, dateB] = [dates.get(a.key), dates.get(b.key)];
+    if (dateA && dateB) return dateA === dateB ? byName(a, b) : (dateA < dateB ? -1 : 1) * direction;
+    if (dateA || dateB) return dateA ? -1 : 1;
+    return byName(a, b);
+  });
+}
+
 type UseMediaDataProps = {
   pushMessage: (text: string, tone: MessageTone) => void;
   initialPrefix?: string;
@@ -79,7 +117,13 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   // 都誤判「prefix 有變」而重複 push 瀏覽器歷史紀錄。
   const setCurrentPrefix = useCallback((prefix: string) => {
     const safePrefix = sanitizePath(prefix);
-    if (safePrefix === currentPrefixRef.current) return;
+    const previousPrefix = currentPrefixRef.current;
+    if (safePrefix === previousPrefix) return;
+    rememberView(previousPrefix);
+    // 回到上層時接續原本的搜尋與位置；進入資料夾則從頭開始。
+    const isParent = safePrefix === '' || previousPrefix.startsWith(`${safePrefix}/`);
+    returningRef.current = isParent;
+    pendingScrollRef.current = isParent && listingsRef.current.has(safePrefix) ? viewsRef.current.get(safePrefix)?.scrollY ?? null : null;
     currentPrefixRef.current = safePrefix;
     syncFolderInUrl(safePrefix);
     // pushState 不會重設捲動位置；要在它之後捲動，返回時才會回到上一個資料夾原本的位置。
@@ -98,6 +142,14 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const currentPrefixRef = useRef(currentPrefix);
   currentPrefixRef.current = currentPrefix;
   const loadedPrefixRef = useRef<string | null>(null);
+  // 看過的完整清單，返回時立即顯示並在背景對帳，不必再看一次骨架，捲動位置也才接得回去。
+  const listingsRef = useRef(new Map<string, CachedListing>());
+  const viewsRef = useRef(new Map<string, FolderView>());
+  const returningRef = useRef(false);
+  const viewStateRef = useRef({ searchQuery, filter });
+  viewStateRef.current = { searchQuery, filter };
+  const rememberView = (prefix: string) => viewsRef.current.set(prefix, { scrollY: window.scrollY, ...viewStateRef.current });
+  const pendingScrollRef = useRef<number | null>(null);
   const nextCursorRef = useRef<string | null>(null);
   const requestSequenceRef = useRef(0);
   const requestControllerRef = useRef<AbortController | null>(null);
@@ -113,6 +165,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       if (options.silent && prefix !== currentPrefixRef.current) return;
 
       const isNavigation = !options.silent && prefix !== loadedPrefixRef.current;
+      const remembered = isNavigation ? listingsRef.current.get(prefix) : undefined;
+      const inBackground = options.silent || remembered !== undefined;
       const requestSequence = requestSequenceRef.current + 1;
       requestSequenceRef.current = requestSequence;
       requestControllerRef.current?.abort();
@@ -126,10 +180,13 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
           // Do not show a previous folder's items under a new breadcrumb.
           nextCursorRef.current = null;
           setNextCursor(null);
-          setFiles([]);
-          setFolders([]);
+          setFiles(remembered?.files ?? []);
+          setFolders(remembered?.folders ?? []);
+          const view = remembered && returningRef.current ? viewsRef.current.get(prefix) : undefined;
+          setSearchQuery(view?.searchQuery ?? '');
+          setFilter(view?.filter ?? 'all');
         }
-        setLoading(true);
+        setLoading(!remembered);
       }
 
       const controller = new AbortController();
@@ -166,7 +223,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       }
       if (isStale()) return;
 
-      if (failure && options.silent) {
+      if (failure && inBackground) {
         // 背景對帳失敗不蓋掉畫面，但留下紀錄方便日後排查「畫面跟 R2 對不上」的回報。
         console.warn(`[useMediaData] silent reconcile failed for prefix "${prefix}"`, failure);
         if (failure instanceof ListingHttpError) pushMessage(describeListingError(failure), 'error');
@@ -183,6 +240,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       setFiles(mergedFiles);
       setFolders(mergedFolders);
       setLoadError(null);
+      if (failure) listingsRef.current.delete(prefix);
+      else listingsRef.current.set(resolvedPrefix ?? prefix, { files: mergedFiles, folders: mergedFolders });
       nextCursorRef.current = cursor;
       setNextCursor(cursor);
       if (resolvedPrefix !== null) {
@@ -197,15 +256,37 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   useEffect(() => {
     const handlePopState = () => {
       const prefix = sanitizePath(getFolderFromUrl());
+      // 開關預覽也會觸發 popstate，但沒有換資料夾。
+      if (prefix === currentPrefixRef.current) return;
+      rememberView(currentPrefixRef.current);
+      returningRef.current = true;
+      pendingScrollRef.current = null;
       currentPrefixRef.current = prefix;
       setCurrentPrefixState(prefix);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+  // 瀏覽器在骨架還在時就還原捲動，長的相簿會停在半路，所以自己記下位置，清單畫好再捲回去。
+  useEffect(() => {
+    pendingScrollRef.current = readReloadScroll(currentPrefixRef.current);
+    const save = () => saveReloadScroll(currentPrefixRef.current);
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, []);
   useEffect(() => {
     void loadMedia(currentPrefix);
   }, [currentPrefix, loadMedia]);
+
+  // 清單畫好、頁面有足夠高度後才捲回原位。
+  useLayoutEffect(() => {
+    if (pendingScrollRef.current === null || loadedPrefixRef.current !== currentPrefix || !(files.length || folders.length)) return;
+    window.scrollTo(0, pendingScrollRef.current);
+    pendingScrollRef.current = null;
+  }, [files, folders, currentPrefix]);
+
+  /** 內容有增減時丟掉記住的清單，下次進入會重新讀取。 */
+  const forgetListings = useCallback(() => listingsRef.current.clear(), []);
 
   useEffect(() => {
     return () => {
@@ -290,13 +371,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     return sorted;
   }, [filteredFiles, sortKey, sortDir]);
 
-  // 資料夾排序（依名稱，沿用 sortDir 方向；非名稱排序時固定遞增）
-  const sortedFolders = useMemo(() => {
-    const dir = sortKey === 'name' && sortDir === 'desc' ? -1 : 1;
-    return [...folders].sort(
-      (a, b) => nameCollator.compare(a.name || '', b.name || '') * dir
-    );
-  }, [folders, sortKey, sortDir]);
+  const sortedFolders = useMemo(() => sortFolders(folders, sortKey, sortDir), [folders, sortKey, sortDir]);
 
   const filteredFolders = useMemo(() => {
     if (!normalizedQuery) return sortedFolders;
@@ -359,6 +434,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     currentPrefix,
     setCurrentPrefix,
     loadMedia,
+    forgetListings,
     removeLocalItems,
     upsertLocalItems,
     filter,
