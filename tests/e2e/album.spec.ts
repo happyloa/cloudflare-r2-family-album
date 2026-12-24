@@ -173,7 +173,8 @@ test('public browsing, folder history, preview, keyboard navigation and responsi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain('"Noto Sans TC Variable"');
-  expect(await page.evaluate(async () => {
+  // 字型樣式等頁面可互動後才載入，這時可能還沒套用，load() 找不到字型會回傳空陣列。
+  await expect.poll(() => page.evaluate(async () => {
     const faces = await Promise.all([400, 500, 600, 700].map(weight =>
       document.fonts.load(`${weight} 16px "Noto Sans TC Variable"`, '我們這一家龍龜𠮷')));
     return faces.every(group => group.length > 0 && group.every(face => face.status === 'loaded'));
@@ -575,6 +576,38 @@ test('reloading a long folder returns to the same place', async ({ page }) => {
   await page.reload();
   await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
   await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(20);
+});
+
+test('returning after a change inside a folder keeps the search and position of the album', async ({ page }) => {
+  const state = await fixture(page);
+  for (let index = 0; index < 40; index++) state.files.set(`trip-${index}.jpg`, photo(`trip-${index}.jpg`));
+  state.files.set('2025旅行/trip.jpg', photo('2025旅行/trip.jpg'));
+  state.folders.add('trip 相簿'); state.files.set('trip 相簿/inside.jpg', photo('trip 相簿/inside.jpg'));
+  await page.goto('/'); await login(page);
+  const folder = page.getByRole('button', { name: '開啟資料夾 trip 相簿', exact: true });
+  const deleteInside = async (name: string) => {
+    await more(page, name);
+    await page.getByRole('menuitem', { name: '刪除', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '確定' }).click();
+    await expect.poll(() => state.files.has(`trip 相簿/${name}`)).toBe(false);
+    await expect(page.getByRole('button', { name: `預覽媒體 ${name}`, exact: true })).toHaveCount(0);
+  };
+  for (const [name, leave] of [
+    ['inside.jpg', () => page.getByRole('button', { name: /^返回上一層/ }).click()],
+    ['second.jpg', () => page.goBack()],
+  ] as const) {
+    state.files.set(`trip 相簿/${name}`, photo(`trip 相簿/${name}`));
+    await page.getByRole('searchbox').fill('trip');
+    await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(40);
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const before = await page.evaluate(() => window.scrollY);
+    await folder.evaluate((element: HTMLElement) => element.click());
+    await deleteInside(name);
+    await leave();
+    await expect(page.getByRole('searchbox')).toHaveValue('trip');
+    await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(40);
+    await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(20);
+  }
 });
 
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {

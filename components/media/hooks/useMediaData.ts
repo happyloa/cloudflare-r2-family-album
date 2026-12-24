@@ -123,7 +123,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     // 回到上層時接續原本的搜尋與位置；進入資料夾則從頭開始。
     const isParent = safePrefix === '' || previousPrefix.startsWith(`${safePrefix}/`);
     returningRef.current = isParent;
-    pendingScrollRef.current = isParent && listingsRef.current.has(safePrefix) ? viewsRef.current.get(safePrefix)?.scrollY ?? null : null;
+    pendingScrollRef.current = isParent ? viewsRef.current.get(safePrefix)?.scrollY ?? null : null;
     currentPrefixRef.current = safePrefix;
     syncFolderInUrl(safePrefix);
     // pushState 不會重設捲動位置；要在它之後捲動，返回時才會回到上一個資料夾原本的位置。
@@ -148,8 +148,9 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const returningRef = useRef(false);
   const viewStateRef = useRef({ searchQuery, filter });
   viewStateRef.current = { searchQuery, filter };
-  const rememberView = (prefix: string) => viewsRef.current.set(prefix, { scrollY: window.scrollY, ...viewStateRef.current });
   const pendingScrollRef = useRef<number | null>(null);
+  // 清單還沒讀完就離開時，畫面還沒捲回去，要記的是原本要回去的位置。
+  const rememberView = (prefix: string) => viewsRef.current.set(prefix, { scrollY: pendingScrollRef.current ?? window.scrollY, ...viewStateRef.current });
   const nextCursorRef = useRef<string | null>(null);
   const requestSequenceRef = useRef(0);
   const requestControllerRef = useRef<AbortController | null>(null);
@@ -182,7 +183,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
           setNextCursor(null);
           setFiles(remembered?.files ?? []);
           setFolders(remembered?.folders ?? []);
-          const view = remembered && returningRef.current ? viewsRef.current.get(prefix) : undefined;
+          const view = returningRef.current ? viewsRef.current.get(prefix) : undefined;
           setSearchQuery(view?.searchQuery ?? '');
           setFilter(view?.filter ?? 'all');
         }
@@ -260,7 +261,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       if (prefix === currentPrefixRef.current) return;
       rememberView(currentPrefixRef.current);
       returningRef.current = true;
-      pendingScrollRef.current = null;
+      // 清單還記著就由瀏覽器還原捲動；要重讀時頁面還不夠高，等清單畫好再自己捲。
+      pendingScrollRef.current = listingsRef.current.has(prefix) ? null : viewsRef.current.get(prefix)?.scrollY ?? null;
       currentPrefixRef.current = prefix;
       setCurrentPrefixState(prefix);
     };
@@ -280,12 +282,12 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
 
   // 清單畫好、頁面有足夠高度後才捲回原位。
   useLayoutEffect(() => {
-    if (pendingScrollRef.current === null || loadedPrefixRef.current !== currentPrefix || !(files.length || folders.length)) return;
+    if (pendingScrollRef.current === null || loadedPrefixRef.current !== currentPrefix || loading || loadError) return;
     window.scrollTo(0, pendingScrollRef.current);
     pendingScrollRef.current = null;
-  }, [files, folders, currentPrefix]);
+  }, [files, folders, currentPrefix, loading, loadError]);
 
-  /** 內容有增減時丟掉記住的清單，下次進入會重新讀取。 */
+  /** 內容有增減時丟掉記住的清單，下次進入會重新讀取；搜尋、篩選與位置不受影響。 */
   const forgetListings = useCallback(() => listingsRef.current.clear(), []);
 
   useEffect(() => {
@@ -331,19 +333,22 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const searchEnabled = files.length > 0 || folders.length > 0 || nextCursor !== null;
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  // 還沒讀到清單時也是空的，這時不能把返回時接續的搜尋與篩選清掉。
+  const settled = !loading && !loadError;
+
   // 若目前過濾選項隱藏，自動重設為 "all"
   useEffect(() => {
-    if (!filterVisible && filter !== 'all') {
+    if (settled && !filterVisible && filter !== 'all') {
       setFilter('all');
     }
-  }, [filterVisible, filter]);
+  }, [settled, filterVisible, filter]);
 
   // 若搜尋功能停用，清空搜尋字串
   useEffect(() => {
-    if (!searchEnabled && searchQuery) {
+    if (settled && !searchEnabled && searchQuery) {
       setSearchQuery('');
     }
-  }, [searchEnabled, searchQuery]);
+  }, [settled, searchEnabled, searchQuery]);
 
   const fileName = (file: MediaFile) => getMediaName(file.key);
 
