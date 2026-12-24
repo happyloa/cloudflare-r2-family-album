@@ -50,6 +50,31 @@ describe('media listing reconciliation', () => {
     expect(result.current.files.map(file => file.key)).toEqual(['first.jpg', 'second.jpg', 'third.jpg']);
   });
 
+  it('keeps what it read and waits for the user when continuing fails again', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(listing('first.jpg', 'page-2'))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    fetchMock.mockResolvedValueOnce(listing('second.jpg', 'page-3')).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await act(async () => { await result.current.loadMore(); });
+    expect(result.current.files.map(file => file.key)).toEqual(['first.jpg', 'second.jpg']);
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.loadingMore).toBe(false);
+
+    act(() => result.current.setSearchQuery('first'));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    fetchMock.mockResolvedValueOnce(listing('third.jpg'));
+    await act(async () => { await result.current.loadMore(); });
+    expect(new URL(fetchMock.mock.calls.at(-1)![0], 'http://album.test').searchParams.get('cursor')).toBe('page-3');
+    expect(result.current.files.map(file => file.key)).toEqual(['first.jpg', 'second.jpg', 'third.jpg']);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it('stops instead of looping when the server repeats a cursor', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => listing('first.jpg', 'same'));
     vi.stubGlobal('fetch', fetchMock);

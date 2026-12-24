@@ -1,5 +1,5 @@
 import { hasPeriodOnlyPathSegment } from '../path';
-import { isTrashPath, parseTrashKey } from '../trash-policy';
+import { isReservedPath, parseTrashKey } from '../trash-policy';
 import { isAllowedMediaMime } from '../upload/constants';
 import { getBucket, thumbnailKey } from './core';
 
@@ -16,7 +16,7 @@ export async function streamMedia(request: Request, key: string, trash = false) 
   if (trash) {
     const record = parseTrashKey(key);
     if (!record || record.expiresAt <= Date.now()) return fail(404);
-  } else if (isTrashPath(key)) return fail(404);
+  } else if (isReservedPath(key)) return fail(404);
 
   const bucket = getBucket();
   const thumb = new URL(request.url).searchParams.get('thumb') === '1';

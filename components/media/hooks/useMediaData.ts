@@ -92,7 +92,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [loadingMore, setLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [paginationError, setPaginationError] = useState(false);
 
   // 隨時反映最新的 currentPrefix，供非同步的 loadMedia 判斷回應是否已經過期
   // （例如改名/移動/刪除後排程的背景對帳，若使用者在等待期間切換了資料夾，就不該套用）。
@@ -184,7 +183,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       setFiles(mergedFiles);
       setFolders(mergedFolders);
       setLoadError(null);
-      setPaginationError(Boolean(failure));
       nextCursorRef.current = cursor;
       setNextCursor(cursor);
       if (resolvedPrefix !== null) {
@@ -305,10 +303,10 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     return sortedFolders.filter((folder) => (folder.name || '').toLowerCase().includes(normalizedQuery));
   }, [sortedFolders, normalizedQuery]);
 
-  // 只有載入中途失敗時才會有剩下的分頁。
+  // 只有載入中途失敗時才會有剩下的分頁；接續時一路讀到最後，再次失敗就停在該頁等使用者重試。
   const hasMore = nextCursor !== null;
   const loadMore = useCallback(async () => {
-    const cursor = nextCursorRef.current;
+    let cursor = nextCursorRef.current;
     const prefix = loadedPrefixRef.current;
 
     if (
@@ -328,18 +326,19 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     const isStale = () => requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
-    setPaginationError(false);
 
     try {
-      const data = await fetchListingPage({ prefix, cursor, limit: PAGE_SIZE, controller });
-      if (isStale()) return;
-      setFiles((current) => mergeItemsByKey(current, data.files));
-      setFolders((current) => mergeItemsByKey(current, data.folders));
-      nextCursorRef.current = data.nextCursor ?? null;
-      setNextCursor(nextCursorRef.current);
+      do {
+        const data = await fetchListingPage({ prefix, cursor, limit: PAGE_SIZE, controller });
+        if (isStale()) return;
+        setFiles((current) => mergeItemsByKey(current, data.files));
+        setFolders((current) => mergeItemsByKey(current, data.folders));
+        cursor = data.nextCursor ?? null;
+        nextCursorRef.current = cursor;
+        setNextCursor(cursor);
+      } while (cursor);
     } catch (error) {
       if (isStale()) return;
-      setPaginationError(true);
       pushMessage(describeListingError(error), 'error');
     } finally {
       if (!isStale()) {
@@ -349,15 +348,6 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       }
     }
   }, [pushMessage]);
-
-  useEffect(() => { setPaginationError(false); }, [currentPrefix, searchQuery, filter]);
-
-  // 上次載入中斷、使用者按「載入更多」接續成功後，自動補完剩下的分頁；再次失敗就停下來等使用者重試。
-  useEffect(() => {
-    if (!hasMore || loading || loadingMore || paginationError) return;
-    const timer = window.setTimeout(() => void loadMore(), 250);
-    return () => window.clearTimeout(timer);
-  }, [hasMore, loading, loadingMore, paginationError, loadMore, nextCursor]);
 
   return {
     files,

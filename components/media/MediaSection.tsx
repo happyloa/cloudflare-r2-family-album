@@ -1,25 +1,20 @@
 'use client';
 
-import { type DragEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef } from 'react';
+import type { DragEvent } from 'react';
 import { getMediaName } from '@/lib/media-name';
 
-import { useLongPress } from './hooks/useLongPress';
+import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
 import { MediaThumbnail } from './MediaThumbnail';
-import { MediaFile, MediaTarget } from './types';
-
-type ItemModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
+import { MediaFile } from './types';
 
 export function MediaSection({
   allFilesCount,
   files,
   hasMore,
-  loadingMore,
-  onLoadMore,
   onSelect,
   filterLabel,
   filter,
-  filterVisible,
   searchQuery,
   showSearchEmpty = true,
   isAdmin,
@@ -30,47 +25,23 @@ export function MediaSection({
   onContextMenu,
   onDragStart,
   onDragEnd
-}: {
+}: CardInteractionProps & {
   allFilesCount: number;
   files: MediaFile[];
   hasMore: boolean;
-  loadingMore: boolean;
-  onLoadMore: () => void;
   onSelect: (file: MediaFile, trigger: HTMLElement) => void;
   filterLabel: string;
   filter: 'all' | 'image' | 'video';
-  filterVisible: boolean;
   searchQuery: string;
   /** 搜尋沒有任何結果時，由上層的提示說明，這裡不再重複。 */
   showSearchEmpty?: boolean;
-  isAdmin: boolean;
   isSelected: (id: SelectionId) => boolean;
-  selectionMode: boolean;
-  onItemClick: (id: SelectionId, modifiers: ItemModifiers) => void;
-  onToggleSelect: (id: SelectionId) => void;
-  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: MediaTarget) => void;
   onDragStart?: (file: MediaFile, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
 }) {
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const longPress = useLongPress((id) => onToggleSelect(id));
-  const autoLoadEnabled = !searchQuery.trim() && filter === 'all';
-  const featureFirstPhoto = !isAdmin && autoLoadEnabled && files.length >= 3 && files[0]?.type === 'image';
-
-  // 無限捲動：sentinel 進入視窗時載入下一批
-  useEffect(() => {
-    if (!hasMore || !autoLoadEnabled) return;
-    const node = sentinelRef.current;
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) onLoadMore();
-      },
-      { rootMargin: '600px 0px' }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, onLoadMore, files.length, autoLoadEnabled]);
+  const interactionsFor = useCardInteractions({ isAdmin, selectionMode, onItemClick, onToggleSelect, onContextMenu });
+  const isFiltered = Boolean(searchQuery.trim()) || filter !== 'all';
+  const featureFirstPhoto = !isAdmin && !isFiltered && files.length >= 3 && files[0]?.type === 'image';
 
   if (!allFilesCount) return null;
 
@@ -85,29 +56,6 @@ export function MediaSection({
       return `${year}-${month}-${day} ${hours}:${minutes}`;
     }
     return value.replace('T', ' ').replace(/Z$/, '');
-  };
-
-  const handleCardClick = (item: MediaFile, event: MouseEvent<HTMLElement>) => {
-    if (longPress.consumeClick()) return;
-    const id = makeSelectionId(item.key, false);
-    if (isAdmin && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-      onItemClick(id, { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
-      return;
-    }
-    if (isAdmin && selectionMode) {
-      onToggleSelect(id);
-      return;
-    }
-    onSelect(item, event.currentTarget);
-  };
-
-  const handleCardKeyDown = (item: MediaFile, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (!isAdmin || (!event.shiftKey && !event.ctrlKey && !event.metaKey)) return;
-
-    event.preventDefault();
-    const id = makeSelectionId(item.key, false);
-    onItemClick(id, { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
   };
 
   return (
@@ -125,9 +73,7 @@ export function MediaSection({
         <div className="rounded-2xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-100">
           {searchQuery.trim()
             ? `沒有找到包含「${searchQuery.trim()}」的媒體，請換個關鍵字或清除搜尋。`
-            : filterVisible && filter !== 'all'
-              ? '這個分類目前沒有媒體，請切換其他類型或回到全部。'
-              : '目前沒有符合條件的媒體。'}
+            : '這個分類目前沒有媒體，請切換其他類型或回到全部。'}
         </div>
       )}
 
@@ -135,6 +81,7 @@ export function MediaSection({
         {files.map((item) => {
           const id = makeSelectionId(item.key, false);
           const selected = isAdmin && isSelected(id);
+          const interactions = interactionsFor({ key: item.key, isFolder: false }, (trigger) => onSelect(item, trigger));
           return (
             <article
               key={item.key}
@@ -143,28 +90,18 @@ export function MediaSection({
                   ? 'border-primary-500 ring-2 ring-primary-500/60'
                   : 'border-transparent hover:border-surface-700'
               }`}
-              onContextMenu={(event) => {
-                if (!isAdmin) return;
-                onContextMenu(event, { key: item.key, isFolder: false });
-              }}
-              onTouchStart={isAdmin ? () => longPress.start(id) : undefined}
-              onTouchMove={longPress.cancel}
-              onTouchEnd={longPress.cancel}
-              onTouchCancel={longPress.cancel}
+              {...interactions.card}
               draggable={isAdmin}
               onDragStart={(event) => {
                 if (!isAdmin) return;
                 event.stopPropagation();
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', item.key);
                 onDragStart?.(item, event);
               }}
               onDragEnd={() => onDragEnd?.()}
             >
               <button
                 type="button"
-                onClick={(event) => handleCardClick(item, event)}
-                onKeyDown={(event) => handleCardKeyDown(item, event)}
+                {...interactions.button}
                 className="flex h-full w-full cursor-pointer flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-300"
                 aria-label={
                   isAdmin && selectionMode
@@ -231,16 +168,8 @@ export function MediaSection({
         })}
       </div>
 
-      {/* 無限捲動 sentinel */}
-      {hasMore ? (
-        <div ref={sentinelRef} className="flex items-center justify-center py-6" aria-live="polite">
-          <button type="button" onClick={onLoadMore} disabled={loadingMore} className="flex cursor-pointer items-center gap-2 rounded-full border border-surface-700 bg-surface-800/80 px-4 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-primary-500/60 hover:bg-primary-500/10 hover:text-primary-100 disabled:cursor-wait disabled:opacity-60">
-            {loadingMore ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-400/40 border-t-primary-400" aria-hidden /> : null}
-            <span>{loadingMore ? '\u8f09\u5165\u4e2d\u2026' : '\u8f09\u5165\u66f4\u591a'}</span>
-          </button>
-        </div>
-      ) : files.length > 0 ? (
-        <p className="py-4 text-center text-xs text-surface-400">{searchQuery.trim() || filter !== 'all' ? '符合條件' : '已顯示全部'} {files.length} 個媒體</p>
+      {!hasMore && files.length > 0 ? (
+        <p className="py-4 text-center text-xs text-surface-400">{isFiltered ? '符合條件' : '已顯示全部'} {files.length} 個媒體</p>
       ) : null}
     </div>
   );

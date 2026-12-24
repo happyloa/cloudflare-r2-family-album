@@ -33,20 +33,11 @@ export function Toolbar({
 }) {
   const [ready, setReady] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const menuRef = useFocusTrap<HTMLDivElement>(newMenuOpen);
+  const menuRef = useFocusTrap<HTMLDivElement>(newMenuOpen, { onEscape: () => setNewMenuOpen(false) });
   const newMenuId = useId();
 
   // SSR 先停用管理入口，等事件處理器接上後才允許點擊。
   useEffect(() => setReady(true), []);
-
-  useEffect(() => {
-    if (!newMenuOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setNewMenuOpen(false);
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [newMenuOpen]);
 
   return (
     <header className="relative z-30 flex flex-wrap items-end justify-between gap-x-6 gap-y-5 border-b border-surface-700/60 pb-6 sm:pb-8">
@@ -114,7 +105,7 @@ export function Toolbar({
                         setNewMenuOpen(false);
                         onCreateFolder();
                       }}
-                      className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 cursor-pointer"
+                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm font-medium text-surface-100 transition-colors hover:bg-primary-500/15 hover:text-primary-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-surface-100"
                     >
                       <span className="w-5 text-center text-base leading-none" aria-hidden>📁</span>{canCreateFolder ? '建立資料夾' : '已達資料夾層數上限'}
                     </button>

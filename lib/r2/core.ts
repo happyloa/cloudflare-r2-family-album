@@ -139,10 +139,8 @@ export async function listPage(
   return { folders, contents, nextCursor: result.truncated ? result.cursor : undefined };
 }
 
-async function listPrefixEntries(
-  prefix: string,
-  options: { includePrefixObject?: boolean; recursive?: boolean },
-) {
+// 含資料夾標記本身；帶 delimiter 時只列直接子項。
+async function listPrefixEntries(prefix: string, delimiter?: "/") {
   const keys: string[] = [];
   const folders: string[] = [];
   let cursor: string | undefined;
@@ -151,8 +149,8 @@ async function listPrefixEntries(
   do {
     const page = await listPage(searchPrefix, {
       cursor,
-      includePrefixObject: options.includePrefixObject,
-      ...(options.recursive === false ? { delimiter: "/" } : {}),
+      includePrefixObject: true,
+      delimiter,
     });
     keys.push(...page.contents.map((item) => item.key));
     folders.push(...page.folders.map((folder) => folder.key));
@@ -162,17 +160,14 @@ async function listPrefixEntries(
   return { keys, folders };
 }
 
-// 收集指定 Prefix 下的所有 Key (用於刪除或移動資料夾)
-export async function collectKeys(
-  prefix: string,
-  options: { includePrefixObject?: boolean; recursive?: boolean } = {},
-) {
-  return (await listPrefixEntries(prefix, options)).keys;
+// 收集資料夾底下所有層的 Key (用於解散、改名或移動資料夾)
+export async function collectKeys(prefix: string) {
+  return (await listPrefixEntries(prefix)).keys;
 }
 
 // 只列出資料夾的直接子項：物件 key（含資料夾標記本身）與子資料夾路徑（不含結尾 /）。
 export async function listDirectEntries(prefix: string) {
-  return listPrefixEntries(prefix, { includePrefixObject: true, recursive: false });
+  return listPrefixEntries(prefix, "/");
 }
 
 // 只需知道前綴下有沒有物件時只讀一筆，不把整個子樹列完。

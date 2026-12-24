@@ -6,8 +6,7 @@ import {
 } from './core';
 import { hasPeriodOnlyPathSegment, getDepth, normalizePath } from '../path';
 import { MAX_FOLDER_DEPTH } from '../constants';
-import { DAY_MS, getTrashRetentionDays, isTrashPath, parseTrashKey, TRASH_PREFIX } from '../trash-policy';
-import { clearUsageCache } from './queries';
+import { DAY_MS, getTrashRetentionDays, isReservedPath, parseTrashKey, TRASH_PREFIX } from '../trash-policy';
 
 export type TrashMedia = MediaFile & { originalKey: string; trashedAt: string; expiresAt: string };
 
@@ -15,7 +14,7 @@ export async function trashFiles(keys: string[], now = Date.now()) {
   const days = getTrashRetentionDays();
   const tasks = [...new Set(keys)].map(key => {
     const originalKey = normalizePath(key);
-    if (!originalKey || originalKey.endsWith('/') || getDepth(originalKey) > MAX_FOLDER_DEPTH + 1 || isTrashPath(originalKey) || hasPeriodOnlyPathSegment(originalKey)) {
+    if (!originalKey || originalKey.endsWith('/') || getDepth(originalKey) > MAX_FOLDER_DEPTH + 1 || isReservedPath(originalKey) || hasPeriodOnlyPathSegment(originalKey)) {
       throw new R2ActionError('無效的媒體路徑');
     }
     const trashKey = `${TRASH_PREFIX}${String(now + days * DAY_MS).padStart(13, '0')}/${String(now).padStart(13, '0')}-${crypto.randomUUID()}/${originalKey}`;
@@ -34,7 +33,6 @@ export async function trashFiles(keys: string[], now = Date.now()) {
     // 複製已確認後才移除原物件；若刪除失敗，保留可救回的副本。
     await deleteObjects([originalKey]);
   }
-  clearUsageCache();
 }
 
 export async function listTrash(options: { cursor?: string } = {}) {
@@ -69,7 +67,6 @@ export async function restoreTrashFile(key: string, now = Date.now()) {
   // R2 的目的地條件在提交時檢查，避免同時還原覆寫另一個檔案。
   await copyObjectWithinBucket(key, record.originalKey);
   await deleteObjects([key]);
-  clearUsageCache();
   return { key: record.originalKey, url: encodeKeyForUrl(record.originalKey), type: inferType(record.originalKey) } satisfies MediaFile;
 }
 
@@ -77,7 +74,6 @@ export async function permanentlyDeleteTrashFile(key: string) {
   requireTrashRecord(key);
   const object = await getBucket().head(key);
   if (object) await removeTrashObjects([object]);
-  clearUsageCache();
 }
 
 async function removeTrashObjects(objects: { key: string; size: number; customMetadata?: Record<string, string> }[]) {
@@ -107,7 +103,7 @@ export async function purgeExpiredTrash(now = Date.now()) {
       const record = parseTrashKey(item.key);
       return record && record.expiresAt <= now;
     });
-    if (expired.length) { await removeTrashObjects(expired); deleted += expired.length; clearUsageCache(); }
+    if (expired.length) { await removeTrashObjects(expired); deleted += expired.length; }
     // 到期時間是 key 的第一段，後續頁面不會有更早到期的項目。
     if (result.contents.some(item => { const record = parseTrashKey(item.key); return record && record.expiresAt > now; }) || !result.nextCursor) break;
     cursor = result.nextCursor;

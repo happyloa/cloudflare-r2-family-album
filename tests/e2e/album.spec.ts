@@ -369,6 +369,26 @@ test('empty state and recovery from a listing error', async ({ page }) => {
   await expect(page.getByText('目前沒有媒體或資料夾', { exact: true })).toBeVisible();
 });
 
+test('an interrupted listing keeps its photos and finishes from the load-more button', async ({ page }) => {
+  const state = await fixture(page);
+  for (let index = 0; index < 1100; index++) state.files.set(`大量${index}.jpg`, photo(`大量${index}.jpg`));
+  let failed = 0;
+  await page.route('**/api/media?*', route => {
+    if (failed < 1 && new URL(route.request().url()).searchParams.has('cursor')) {
+      failed++;
+      return route.fulfill({ status: 500, json: { error: '隔離分頁錯誤' } });
+    }
+    return route.fallback();
+  });
+  await page.goto('/');
+  const button = page.getByRole('button', { name: '載入更多', exact: true });
+  await expect(button).toHaveCount(1);
+  await expect(page.getByText('請按「載入更多」')).toBeVisible();
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await expect(page.getByText(`已顯示全部 ${state.files.size} 個媒體`)).toHaveCount(1);
+});
+
 test('destination pagination retries without discarding loaded folders', async ({ page }) => {
   const state = await fixture(page); await page.goto('/'); await login(page);
   for (let index = 0; index < 110; index++) state.folders.add(`目標${index}`);

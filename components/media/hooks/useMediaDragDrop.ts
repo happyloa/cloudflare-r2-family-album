@@ -28,6 +28,7 @@ export function useMediaDragDrop({
   const handleItemDragStart = (item: MediaTarget, event: DragEvent<HTMLElement>) => {
     if (!isAdmin) return;
     event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', item.key);
     // 延遲更新狀態，避免因 React 重新渲染導致 DOM 變更而中斷原生拖曳
     setTimeout(() => setDraggingItem(item), 0);
   };

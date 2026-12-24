@@ -35,9 +35,6 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
       }
       setAdminToken("");
       adminTokenRef.current = "";
-      if (typeof window !== "undefined") {
-        try { sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY); } catch { /* 瀏覽器可能停用儲存。 */ }
-      }
 
       if (adminTimeoutRef.current) {
         window.clearTimeout(adminTimeoutRef.current);
@@ -64,34 +61,28 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
 
   // 驗證並套用 Token
   const validateAndApplyToken = useCallback(
-    async (token: string, options?: { silent?: boolean }) => {
+    async (token: string) => {
       const version = ++validationVersionRef.current;
       const trimmed = token.trim();
       if (!trimmed) {
-        clearAdminSession(options?.silent ? undefined : "請輸入管理密碼");
+        clearAdminSession("請輸入管理密碼");
         return false;
       }
 
       if (trimmed.length > MAX_ADMIN_TOKEN_LENGTH) {
-        if (!options?.silent) {
-          pushMessage(`管理密碼最多 ${MAX_ADMIN_TOKEN_LENGTH} 個字`, "error");
-        }
+        pushMessage(`管理密碼最多 ${MAX_ADMIN_TOKEN_LENGTH} 個字`, "error");
         clearAdminSession();
         return false;
       }
 
       // 密碼放在 HTTP 標頭，瀏覽器只接受 Latin-1 字元；含中文時 fetch 會直接丟 TypeError。
       if (/[^\u0000-\u00ff]/.test(trimmed)) {
-        if (!options?.silent) {
-          pushMessage("管理密碼含有無法傳送的字元，請改用半形英數與符號", "error");
-        }
+        pushMessage("管理密碼含有無法傳送的字元，請改用半形英數與符號", "error");
         clearAdminSession();
         return false;
       }
 
-      if (!options?.silent) {
-        pushMessage("正在驗證管理密碼…", "info");
-      }
+      pushMessage("正在驗證管理密碼…", "info");
 
       try {
         const response = await fetch("/api/media", {
@@ -120,26 +111,15 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
           }
 
           clearAdminSession();
-          if (!options?.silent) {
-            if (response.status === 429) {
-              const minutes = payload?.retryAfterMinutes ?? 5;
-              pushMessage(
-                `因密碼輸入不正確，請於 ${minutes} 分鐘後再試`,
-                "error",
-              );
-            } else if (
-              response.status === 401 &&
-              typeof payload?.remainingAttempts === "number"
-            ) {
-              pushMessage(
-                `管理密碼不正確，還有 ${payload.remainingAttempts} 次機會`,
-                "error",
-              );
-            } else if (response.status === 401) {
-              pushMessage("管理密碼不正確，請再試一次", "error");
-            } else {
-              pushMessage("管理驗證服務暫時無法使用，請稍後再試。", "error");
-            }
+          if (response.status === 429) {
+            const minutes = payload?.retryAfterMinutes ?? 5;
+            pushMessage(`因密碼輸入不正確，請於 ${minutes} 分鐘後再試`, "error");
+          } else if (response.status === 401 && typeof payload?.remainingAttempts === "number") {
+            pushMessage(`管理密碼不正確，還有 ${payload.remainingAttempts} 次機會`, "error");
+          } else if (response.status === 401) {
+            pushMessage("管理密碼不正確，請再試一次", "error");
+          } else {
+            pushMessage("管理驗證服務暫時無法使用，請稍後再試。", "error");
           }
           return false;
         }
@@ -149,12 +129,10 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         setAdminToken(session);
         adminTokenRef.current = session;
         resetAdminTimeout();
-        if (!options?.silent) pushMessage("已啟用管理模式", "success");
+        pushMessage("已啟用管理模式", "success");
         return true;
       } catch {
-        if (!options?.silent) {
-          pushMessage("驗證時出現錯誤，請檢查網路後重試。", "error");
-        }
+        pushMessage("驗證時出現錯誤，請檢查網路後重試。", "error");
         return false;
       }
     },
@@ -168,7 +146,7 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
       if (!adminTokenRef.current) {
         const ok = await openPassword({
           message: promptMessage,
-          onSubmit: async (value) => validateAndApplyToken(value),
+          onSubmit: validateAndApplyToken,
         });
         if (!ok) return false;
       }
