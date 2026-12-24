@@ -12,7 +12,21 @@ import { trimSlashes } from '@/lib/path';
 // Safari／iOS 的 canvas 不能輸出 WebP。第一次發現後記下來，後面的檔案不必每張先白編一次 PNG。
 let canEncodeWebp = true;
 
-// 針對 JPEG 使用 canvas 降解析度後輸出 WebP，瀏覽器不支援 WebP 編碼時改用 JPEG
+// 優先輸出 WebP，瀏覽器不支援時改用 JPEG。不支援的瀏覽器會改回傳 PNG；
+// 不能把 PNG 標成 WebP，否則伺服器會整批拒收。
+async function encodeCanvas(canvas: HTMLCanvasElement, webpQuality: number, jpegQuality = webpQuality) {
+  const encode = (type: string, quality: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  if (canEncodeWebp) {
+    const webp = await encode('image/webp', webpQuality);
+    if (webp?.type === 'image/webp') return webp;
+    if (webp) canEncodeWebp = false;
+  }
+  const jpeg = await encode('image/jpeg', jpegQuality);
+  return jpeg?.type === 'image/jpeg' ? jpeg : null;
+}
+
+// 用 canvas 縮小 JPEG 並重新編碼，拍攝資訊也會一併移除
 async function compressImage(file: File): Promise<File> {
   let image: ImageBitmap | undefined;
   let usedCanvas: HTMLCanvasElement | undefined;
@@ -37,14 +51,8 @@ async function compressImage(file: File): Promise<File> {
     canvas.height = targetHeight;
     context.drawImage(image, 0, 0, targetWidth, targetHeight);
 
-    const encode = (type: string, quality: number) =>
-      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-    // Safari／iOS 不支援 canvas 輸出 WebP，會改回傳 PNG；不能把 PNG 標成 WebP，否則伺服器會整批拒收。
-    let blob = canEncodeWebp ? await encode('image/webp', 0.82) : null;
-    if (blob && blob.type !== 'image/webp') canEncodeWebp = false;
-    if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.85);
-
-    if (!blob || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg')) throw new Error();
+    const blob = await encodeCanvas(canvas, 0.82, 0.85);
+    if (!blob) throw new Error();
 
     const compressedName = blob.type === 'image/webp' ? file.name.replace(/\.[^.]+$/, '.webp') : file.name;
     return new File([blob], compressedName, { type: blob.type });
@@ -85,16 +93,13 @@ async function makeThumbnail(file: File) {
     image = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const encode = (type: string, quality: number) =>
-      new Promise<Blob | null>(done => canvas.toBlob(done, type, quality));
     for (const [edge, quality] of [[480, 0.72], [320, 0.62], [200, 0.52]]) {
       const ratio = Math.min(1, edge / Math.max(image.width, image.height));
       canvas.width = Math.max(1, Math.round(image.width * ratio));
       canvas.height = Math.max(1, Math.round(image.height * ratio));
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      let blob = canEncodeWebp ? await encode('image/webp', quality) : null;
-      if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', quality);
-      if (blob && ['image/webp', 'image/jpeg'].includes(blob.type) && blob.size < file.size && blob.size <= MAX_THUMB_BYTES) {
+      const blob = await encodeCanvas(canvas, quality);
+      if (blob && blob.size < file.size && blob.size <= MAX_THUMB_BYTES) {
         thumbnails.set(file, blob);
         break;
       }
@@ -139,7 +144,6 @@ export type UploadResult = {
   status: number;
   media: MediaFile[];
   failures: UploadFailure[];
-  hasMediaResult: boolean;
   /** 伺服器驗證未通過、整批拒收時列出的檔案與原因。 */
   details: UploadFailure[];
   error?: string;
@@ -205,7 +209,6 @@ function parseUploadResult(request: XMLHttpRequest): UploadResult {
     status: request.status,
     media: [],
     failures: [],
-    hasMediaResult: false,
     details: []
   };
 
@@ -227,12 +230,10 @@ function parseUploadResult(request: XMLHttpRequest): UploadResult {
             : [];
         })
       : [];
-    const hasMediaResult = Array.isArray(media) && media.every(isMediaFile);
     return {
       ...fallback,
-      media: hasMediaResult ? media : [],
+      media: Array.isArray(media) && media.every(isMediaFile) ? media : [],
       failures: Array.isArray(failures) ? failures.filter(isUploadFailure) : [],
-      hasMediaResult,
       details,
       error: typeof body.error === 'string' ? body.error : undefined
     };

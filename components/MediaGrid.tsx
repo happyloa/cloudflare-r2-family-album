@@ -397,7 +397,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
           {hasSearchQuery && hasItems && !hasSearchResults ? (
             <div className="rounded-2xl border border-surface-700/50 bg-surface-800/50 px-4 py-3 text-sm text-surface-200" role="status">
-              {hasMore ? '目前已載入的項目沒有符合結果，仍在搜尋剩餘項目。' : `找不到符合「${searchQuery.trim()}」的資料夾或媒體檔。`}
+              {hasMore ? `目前已載入的項目沒有符合「${searchQuery.trim()}」的結果。` : `找不到符合「${searchQuery.trim()}」的資料夾或媒體檔。`}
             </div>
           ) : null}
 
@@ -447,12 +447,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
             showSearchEmpty={hasSearchResults}
             files={filteredFiles}
             hasMore={hasMore}
-            loadingMore={loadingMore}
-            onLoadMore={loadMore}
             onSelect={openPreview}
             filterLabel={filterLabel}
             filter={filter}
-            filterVisible={filterVisible}
             searchQuery={searchQuery}
             isAdmin={isAdmin}
             isSelected={selection.isSelected}
@@ -469,11 +466,11 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
               handleItemDragEnd();
             }}
           />
-          {hasMore && files.length === 0 ? (
+          {hasMore ? (
             <div className="flex justify-center py-6" aria-live="polite">
               <button type="button" onClick={loadMore} disabled={loadingMore} className="flex cursor-pointer items-center gap-2 rounded-full border border-surface-700 bg-surface-800/80 px-4 py-2 text-sm font-semibold text-surface-200 transition-colors hover:border-primary-500/60 hover:bg-primary-500/10 hover:text-primary-100 disabled:cursor-wait disabled:opacity-60">
                 {loadingMore ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-400/40 border-t-primary-400" aria-hidden /> : null}
-                <span>{loadingMore ? '\u8f09\u5165\u4e2d\u2026' : '\u8f09\u5165\u66f4\u591a'}</span>
+                <span>{loadingMore ? '載入中…' : '載入更多'}</span>
               </button>
             </div>
           ) : null}
@@ -481,7 +478,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
       )}
 
       <RenameModal
-        key={renameTarget?.key ?? 'idle'}
+        key={renameTarget?.key ?? ''}
         target={renameTarget}
         onCancel={() => setRenameTarget(null)}
         onConfirm={handleRename}

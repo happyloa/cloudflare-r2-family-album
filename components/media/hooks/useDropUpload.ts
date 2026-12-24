@@ -133,10 +133,6 @@ export function useDropUpload({
           pushMessage('檔案皆超過目前大小上限，請調整後再上傳。', 'error');
           return;
         }
-        if (within.length > limits.maxFileCount) {
-          pushMessage(`檔案數量超過上限 ${limits.maxFileCount} 個，請分批上傳。`, 'error');
-          return;
-        }
 
         const totalSize = within.reduce((sum, file) => sum + file.size, 0);
         if (totalSize > limits.maxTotalSizeMB * 1024 * 1024) {
@@ -176,46 +172,28 @@ export function useDropUpload({
           return;
         }
 
-        // API 會回傳實際寫入成功的 media。不要以送出的檔案數量當作成功數，
-        // 否則未來 API 支援部分成功時，使用者會看到不正確的成功提示。
+        // 伺服器只在整批拒收或全部寫入失敗時回錯誤狀態。
+        if (!response.ok) {
+          pushMessage(describeUploadFailure(response), 'error');
+          return;
+        }
+
+        await loadMedia(uploadPrefix, { silent: true });
+        upsertLocalItems({ files: response.media, prefix: uploadPrefix });
+        // 容量統計可能比清單更新慢；觸發刷新即可，不讓上傳覆蓋層為此持續卡住。
+        void refreshUsage();
+
+        // 部分檔案寫入失敗時仍是成功狀態，要以伺服器回傳的 media 計算成功數。
         const uploadedCount = response.media.length;
-        const remainingCount = Math.max(0, within.length - uploadedCount);
+        const remainingCount = within.length - uploadedCount;
         const skippedParts = [
           oversized > 0 ? `略過 ${oversized} 個過大檔案` : '',
           unsupported > 0 ? `略過 ${unsupported} 個不支援檔案` : ''
         ].filter(Boolean);
         const skippedSuffix = skippedParts.length > 0 ? `（${skippedParts.join('；')}）` : '';
 
-        // 成功回應或有明確成功子集時，都要立即重抓清單與容量。後者能讓 UI
-        // 在部分失敗時仍反映已成功寫入的檔案；沒有成功結果的錯誤回應則不假設有副作用。
-        if (response.ok || uploadedCount > 0) {
-          await loadMedia(uploadPrefix, { silent: true });
-          upsertLocalItems({ files: response.media, prefix: uploadPrefix });
-          // 容量統計可能比清單更新慢；觸發刷新即可，不讓上傳覆蓋層為此持續卡住。
-          void refreshUsage();
-        }
-
-        if (!response.ok) {
-          if (uploadedCount > 0) {
-            const incompleteSuffix = remainingCount > 0 ? `，另有 ${remainingCount} 個未完成` : '';
-            pushMessage(
-              `已上傳 ${uploadedCount} 個檔案${incompleteSuffix}；伺服器回傳失敗狀態，已重新整理清單與容量。${skippedSuffix}`,
-              'error'
-            );
-            return;
-          }
-
-          pushMessage(describeUploadFailure(response), 'error');
-          return;
-        }
-
-        if (!response.hasMediaResult) {
-          pushMessage('伺服器未回報上傳結果，已重新整理清單與容量，請確認檔案是否出現。', 'info');
-          return;
-        }
-
         if (uploadedCount === 0) {
-          pushMessage('伺服器未確認任何檔案已上傳，已重新整理清單與容量。', 'error');
+          pushMessage('伺服器的回應格式不符，已重新整理清單與容量，請確認檔案是否出現。', 'error');
           return;
         }
 

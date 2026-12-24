@@ -1,10 +1,10 @@
 'use client';
 
 import type { FormEvent } from 'react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { getMediaName } from '@/lib/media-name';
 import { getBaseName, sanitizeName, isPeriodOnlyPathSegment } from '@/lib/path';
-import { MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
+import { MAX_FILE_NAME_LENGTH, MAX_FOLDER_NAME_LENGTH } from '@/lib/constants';
 import type { MediaTarget } from './types';
 
 import { useBackdropClose } from './hooks/useBackdropClose';
@@ -13,16 +13,16 @@ import { useFocusTrap } from './hooks/useFocusTrap';
 type RenameModalProps = {
   target: MediaTarget | null;
   onCancel: () => void;
-  onConfirm: (newName: string) => Promise<boolean>;
+  onConfirm: (newName: string) => Promise<void>;
 };
 
+/** 呼叫端以 target 的 key 當作 React key，換對象時整個重新掛載，輸入內容不會沿用。 */
 export function RenameModal({
   target,
   onCancel,
   onConfirm
 }: RenameModalProps) {
-  const isRename = Boolean(target);
-  const formRef = useFocusTrap<HTMLFormElement>(isRename, {
+  const formRef = useFocusTrap<HTMLFormElement>(Boolean(target), {
     onEscape: () => { if (!isSubmitting) onCancel(); }
   });
 
@@ -51,11 +51,6 @@ export function RenameModal({
   const helperId = useId();
   const backdrop = useBackdropClose();
 
-  useEffect(() => {
-    setInputValue(baseName);
-    setIsSubmitting(false);
-  }, [baseName]);
-
   const { errorMessage, helperMessage, sanitizedName } = useMemo(() => {
     if (!target) return { errorMessage: '', helperMessage: '', sanitizedName: '' };
     const sanitized = sanitizeName(inputValue.trim());
@@ -65,8 +60,8 @@ export function RenameModal({
     if (target.isFolder && sanitized.length > MAX_FOLDER_NAME_LENGTH) {
       return { errorMessage: `資料夾名稱最多 ${MAX_FOLDER_NAME_LENGTH} 個字`, helperMessage: '', sanitizedName: sanitized };
     }
-    if (isPeriodOnlyPathSegment(sanitized) || (!target.isFolder && sanitized.length + extension.length > 255)) {
-      return { errorMessage: '請輸入有效的名稱，檔案名稱最多 255 個字元。', helperMessage: '', sanitizedName: sanitized };
+    if (isPeriodOnlyPathSegment(sanitized) || (!target.isFolder && sanitized.length + extension.length > MAX_FILE_NAME_LENGTH)) {
+      return { errorMessage: `請輸入有效的名稱，檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元。`, helperMessage: '', sanitizedName: sanitized };
     }
     if (sanitized === baseName) {
       return { errorMessage: '名稱未變更', helperMessage: '', sanitizedName: sanitized };
@@ -74,7 +69,7 @@ export function RenameModal({
     return { errorMessage: '', helperMessage: '套用後名稱會自動移除特殊字元', sanitizedName: sanitized };
   }, [target, inputValue, baseName, extension]);
 
-  if (!isRename || !target) return null;
+  if (!target) return null;
 
   const finalName = sanitizedName ? `${sanitizedName}${extension}` : '';
   const confirmDisabled = Boolean(errorMessage) || isSubmitting;

@@ -2,7 +2,7 @@ import { streamMedia } from '@/lib/r2/stream';
 import { startSession, endSession } from '@/lib/admin-session';
 import { NextRequest, NextResponse } from "next/server";
 
-import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH } from "@/lib/constants";
+import { MAX_BATCH_ITEMS, MAX_FILE_NAME_LENGTH, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH } from "@/lib/constants";
 import { errorResponse, isValidCursor, readJsonObject } from "@/lib/api";
 import { requireAdmin } from "@/lib/ensure-admin";
 import { getDepth, hasPeriodOnlyPathSegment, isPeriodOnlyPathSegment, sanitizeName } from "@/lib/path";
@@ -63,13 +63,13 @@ function validateCreateFolder(prefix: string, name: string | undefined) {
   return null;
 }
 
-// 驗證重新命名資料夾請求
-function validateRenameFolder(
+// 驗證重新命名請求 (檔案與資料夾共用)
+function validateRename(
   isFolder: boolean | undefined,
   newName: string,
 ) {
   if (!sanitizeName(newName) || isPeriodOnlyPathSegment(sanitizeName(newName))) return "請輸入有效的名稱";
-  if (newName.length > 255) return "檔案名稱最多 255 個字元";
+  if (newName.length > MAX_FILE_NAME_LENGTH) return `檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元`;
   if (!isFolder) return null;
 
   if (newName.length > MAX_FOLDER_NAME_LENGTH) {
@@ -211,7 +211,7 @@ export async function PATCH(request: NextRequest) {
       if (!body.newName) return badRequest("缺少必要參數");
       if (typeof body.newName !== "string") return invalidRequestBody();
 
-      const renameError = validateRenameFolder(isFolder, body.newName);
+      const renameError = validateRename(isFolder, body.newName);
       if (renameError) return badRequest(renameError);
 
       if (isFolder) {

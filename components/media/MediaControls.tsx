@@ -101,7 +101,7 @@ export function MediaControls({
           </div>
         ) : null}
       </div>
-      {hasMore ? <p role="status" className="text-xs text-surface-400">{searchQuery.trim() || filter !== 'all' ? (loadingMore ? '正在搜尋剩餘項目…' : '還有項目尚未載入，搜尋結果可能不完整。') : (loadingMore ? '正在載入剩餘項目…' : '還有項目尚未載入，目前只排序已載入的部分。請按「載入更多」。')}</p> : null}
+      {hasMore ? <p role="status" className="text-xs text-surface-400">{searchQuery.trim() || filter !== 'all' ? (loadingMore ? '正在搜尋剩餘項目…' : '還有項目尚未載入，搜尋結果可能不完整。請按「載入更多」。') : (loadingMore ? '正在載入剩餘項目…' : '還有項目尚未載入，目前只排序已載入的部分。請按「載入更多」。')}</p> : null}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from '@/lib/constants';
 
-import { getBaseName, getDepth, getPathSegments, normalizePath, sanitizeName } from '@/lib/path';
+import { getMediaName } from '@/lib/media-name';
+import { getDepth, getPathSegments, normalizePath, sanitizeName } from '@/lib/path';
 import { FolderItem, MediaFile, MediaTarget, MessageTone } from "../types";
 import type { ConfirmFn } from './useDialogs';
 
@@ -33,30 +34,11 @@ function isAlreadyInTargetParent(item: MediaTarget, targetPrefix: string) {
   return getPathSegments(normalizePath(item.key)).slice(0, -1).join("/") === normalizePath(targetPrefix);
 }
 
-function readConfirmedRename(data: unknown, isFolder: boolean): string | null {
-  if (!data || typeof data !== "object") return null;
-  const body = data as Record<string, unknown>;
-
-  if (isFolder) {
-    const folder = body.folder;
-    if (!folder || typeof folder !== "object") return null;
-    const value = folder as Record<string, unknown>;
-    if (typeof value.key !== "string" || typeof value.name !== "string") return null;
-    return value.name;
-  }
-
-  const media = body.media;
-  if (!media || typeof media !== "object") return null;
-  const value = media as Record<string, unknown>;
-  if (
-    typeof value.key !== "string" ||
-    typeof value.url !== "string" ||
-    (value.type !== "image" && value.type !== "video")
-  ) {
-    return null;
-  }
-
-  return getBaseName(value.key);
+// 伺服器實際採用的名稱（撞名時會加編號）；檔案要去掉上傳識別碼，才是使用者看到的名稱。
+function readConfirmedRename(data: unknown): string | null {
+  const body = data as { folder?: { name?: unknown }; media?: { key?: unknown } } | null;
+  if (typeof body?.folder?.name === "string") return body.folder.name;
+  return typeof body?.media?.key === "string" ? getMediaName(body.media.key) : null;
 }
 
 /**
@@ -133,8 +115,8 @@ export function useMediaActions({
     if (await requestAdminToken("請輸入管理密碼以重新命名")) setRenameTarget(target);
   };
 
-  const handleRename = async (newName: string): Promise<boolean> => {
-    if (!renameTarget || !newName) return false;
+  const handleRename = async (newName: string) => {
+    if (!renameTarget || !newName) return;
     try {
       const response = await authorizedFetch("/api/media", {
         method: "PATCH",
@@ -144,10 +126,10 @@ export function useMediaActions({
       if (!response.ok) {
         pushMessage(await describeActionFailure(response, "重新命名失敗，請稍後再試"), "error");
         await loadMedia(currentPrefix, { silent: true });
-        return false;
+        return;
       }
 
-      const confirmedRename = readConfirmedRename(await response.json().catch(() => null), renameTarget.isFolder);
+      const confirmedRename = readConfirmedRename(await response.json().catch(() => null));
       // 更新 key 與 URL 後才關閉對話框，避免立即預覽時仍拿到舊網址。
       await loadMedia(currentPrefix, { silent: true });
       setRenameTarget(null);
@@ -156,11 +138,9 @@ export function useMediaActions({
       } else {
         pushMessage(confirmedRename !== newName ? `已更新名稱為「${confirmedRename}」` : "已更新名稱", "success");
       }
-      return true;
     } catch {
       pushMessage("重新命名時發生錯誤，請稍後再試。", "error");
       await loadMedia(currentPrefix, { silent: true });
-      return false;
     }
   };
 

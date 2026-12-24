@@ -13,7 +13,7 @@ const parseSelectionId = (id: SelectionId): { key: string; isFolder: boolean } =
   return { key: id.slice(3), isFolder };
 };
 
-type ClickModifiers = {
+export type ClickModifiers = {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;

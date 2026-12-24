@@ -1,12 +1,10 @@
 'use client';
 
-import { type DragEvent, type KeyboardEvent, type MouseEvent, useEffect, useMemo, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useState } from 'react';
 
-import { useLongPress } from './hooks/useLongPress';
+import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
-import { FolderItem, MediaTarget } from './types';
-
-type ItemModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
+import { FolderItem } from './types';
 
 // 記住各年份分組的收合狀態（跨重新整理/導覽）
 const GROUP_STORAGE_KEY = 'familyAlbum.folderGroups.collapsed';
@@ -40,9 +38,8 @@ export function FolderGrid({
   onItemClick,
   onToggleSelect,
   onContextMenu
-}: {
+}: CardInteractionProps & {
   folders: FolderItem[];
-  isAdmin: boolean;
   onEnter: (key: string) => void;
   isRootLevel?: boolean;
   searching?: boolean;
@@ -51,10 +48,6 @@ export function FolderGrid({
   onItemDragStart?: (folderKey: string, event: DragEvent<HTMLElement>) => void;
   onItemDragEnd?: () => void;
   isSelected: (id: SelectionId) => boolean;
-  selectionMode: boolean;
-  onItemClick: (id: SelectionId, modifiers: ItemModifiers) => void;
-  onToggleSelect: (id: SelectionId) => void;
-  onContextMenu: (event: { clientX: number; clientY: number; preventDefault: () => void }, target: MediaTarget) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
@@ -65,7 +58,7 @@ export function FolderGrid({
       return {};
     }
   });
-  const longPress = useLongPress((id) => onToggleSelect(id));
+  const interactionsFor = useCardInteractions({ isAdmin, selectionMode, onItemClick, onToggleSelect, onContextMenu });
 
   // 收合狀態變動時寫回 localStorage
   useEffect(() => {
@@ -104,33 +97,11 @@ export function FolderGrid({
     onDropItem?.(folderKey);
   };
 
-  const handleCardClick = (folder: FolderItem, event: MouseEvent<HTMLElement>) => {
-    if (longPress.consumeClick()) return;
-    const id = makeSelectionId(folder.key, true);
-    if (isAdmin && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-      onItemClick(id, { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
-      return;
-    }
-    if (isAdmin && selectionMode) {
-      onToggleSelect(id);
-      return;
-    }
-    onEnter(folder.key);
-  };
-
-  const handleCardKeyDown = (folder: FolderItem, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    if (!isAdmin || (!event.shiftKey && !event.ctrlKey && !event.metaKey)) return;
-
-    event.preventDefault();
-    const id = makeSelectionId(folder.key, true);
-    onItemClick(id, { shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
-  };
-
   const renderCard = (folder: FolderItem) => {
     const id = makeSelectionId(folder.key, true);
     const selected = isAdmin && isSelected(id);
     const isDropping = dropTarget === folder.key;
+    const interactions = interactionsFor({ key: folder.key, isFolder: true }, () => onEnter(folder.key));
 
     return (
       <article
@@ -143,19 +114,10 @@ export function FolderGrid({
               : 'border-transparent hover:border-surface-700'
         }`}
         draggable={isAdmin}
-        onContextMenu={(event) => {
-          if (!isAdmin) return;
-          onContextMenu(event, { key: folder.key, isFolder: true });
-        }}
-        onTouchStart={isAdmin ? () => longPress.start(id) : undefined}
-        onTouchMove={longPress.cancel}
-        onTouchEnd={longPress.cancel}
-        onTouchCancel={longPress.cancel}
+        {...interactions.card}
         onDragStart={(event) => {
           if (!isAdmin) return;
           event.stopPropagation();
-          event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData('text/plain', folder.key);
           onItemDragStart?.(folder.key, event);
         }}
         onDragEnd={() => onItemDragEnd?.()}
@@ -172,8 +134,7 @@ export function FolderGrid({
       >
         <button
           type="button"
-          onClick={(event) => handleCardClick(folder, event)}
-          onKeyDown={(event) => handleCardKeyDown(folder, event)}
+          {...interactions.button}
           className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70 ${isAdmin ? 'pl-10 pr-10' : ''}`}
           aria-label={
             isDragging

@@ -10,12 +10,12 @@ const ops = (op: string) => calls.filter(call => call.op === op);
 
 import { batchDelete, batchMove, createFolder, listMedia, moveFile, moveFolder, renameFile, renameFolder, uploadFilesToR2 } from '@/lib/r2';
 import { listTrash, permanentlyDeleteTrashFile, purgeExpiredTrash, restoreTrashFile, trashFiles } from '@/lib/r2/trash';
-import { calculateBucketUsage, clearUsageCache } from '@/lib/r2';
+import { calculateBucketUsage } from '@/lib/r2';
 import { DAY_MS, parseTrashKey, TRASH_PREFIX } from '@/lib/trash-policy';
 
 describe('R2 operations with an isolated fake bucket', () => {
   beforeEach(() => {
-    bucket.reset(); clearUsageCache(); vi.unstubAllEnvs();
+    bucket.reset(); vi.unstubAllEnvs();
     vi.stubEnv('TRASH_RETENTION_DAYS', '15');
   });
 
@@ -141,34 +141,15 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect(ops('list')).toHaveLength(1);
   });
 
-  it('shares one paginated usage scan across concurrent and forced refreshes', async () => {
-    for (let index = 0; index < 1001; index++) storage.set(`photo-${index}.jpg`, 2);
-    const usage = await Promise.all([calculateBucketUsage(), calculateBucketUsage(true), calculateBucketUsage()]);
-    expect(usage).toEqual(Array.from({ length: 3 }, () => ({ totalBytes: 2002 })));
-    expect(ops('list')).toHaveLength(2);
-  });
 
-  it('retries a failed usage scan without retaining a rejected shared request', async () => {
-    storage.set('photo.jpg', 2);
+  it('adds up every page of the bucket and recovers after a failed scan', async () => {
+    for (let index = 0; index < 1001; index++) storage.set(`photo-${index}.jpg`, 2);
     listResponses.push(() => { throw new Error('R2 unavailable'); });
     await expect(calculateBucketUsage()).rejects.toThrow();
-    expect(await calculateBucketUsage()).toEqual({ totalBytes: 2 });
-    expect(calls).toHaveLength(2);
+    expect(await calculateBucketUsage()).toEqual({ totalBytes: 2002 });
+    expect(ops('list')).toHaveLength(3);
   });
 
-  it('does not put an older scan back in the cache after a write invalidates it', async () => {
-    let release!: (result: R2Objects) => void;
-    const delayed = new Promise<R2Objects>(resolve => { release = resolve; });
-    listResponses.push(() => delayed);
-    const older = calculateBucketUsage();
-    clearUsageCache();
-    storage.set('photo.jpg', 2);
-    expect(await calculateBucketUsage()).toEqual({ totalBytes: 2 });
-    release({ objects: [{ key: 'photo.jpg', size: 1, uploaded: new Date() } as R2Object], delimitedPrefixes: [], truncated: false });
-    expect(await older).toEqual({ totalBytes: 1 });
-    expect(await calculateBucketUsage()).toEqual({ totalBytes: 2 });
-    expect(calls).toHaveLength(2);
-  });
 
   it('shares the destination listing across a bounded batch and resolves duplicate names', async () => {
     const items = Array.from({ length: 10 }, (_, index) => ({ key: `source-${index}/photo.jpg`, isFolder: false }));
@@ -354,8 +335,8 @@ describe('R2 operations with an isolated fake bucket', () => {
     // 清掉模擬的複製失敗，下面的拒絕才確定來自保留路徑檢查。
     copyFailures.clear();
     calls.length = 0;
-    await expect(createFolder('', TRASH_PREFIX.slice(0, -1))).rejects.toMatchObject({ status: 400, message: '此名稱保留給垃圾桶使用' });
-    await expect(batchMove([{ key: 'photo.jpg', isFolder: false }], TRASH_PREFIX)).rejects.toMatchObject({ status: 400, message: '垃圾桶路徑不能用於一般相簿操作' });
+    await expect(createFolder('', TRASH_PREFIX.slice(0, -1))).rejects.toMatchObject({ status: 400, message: '此名稱保留給系統使用' });
+    await expect(batchMove([{ key: 'photo.jpg', isFolder: false }], TRASH_PREFIX)).rejects.toMatchObject({ status: 400, message: '保留路徑不能用於一般相簿操作' });
     await expect(trashFiles(['invalid\u0000.jpg'])).rejects.toMatchObject({ status: 400, message: '無效的媒體路徑，無法移入垃圾桶' });
     expect(calls).toHaveLength(0);
     expect(storage.get('photo.jpg')).toBe(123);

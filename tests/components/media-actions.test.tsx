@@ -1,4 +1,4 @@
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMediaActions } from '@/components/media/hooks/useMediaActions';
 
@@ -14,6 +14,18 @@ const setup = () => {
   return { props, ...renderHook(() => useMediaActions(props)) };
 };
 const items = Array.from({ length: 23 }, (_, index) => ({ key: `trip/${index}.jpg`, isFolder: false }));
+it.each([
+  { serverName: 'photo.jpg', message: '已更新名稱' },
+  { serverName: 'photo (2).jpg', message: '已更新名稱為「photo (2).jpg」' },
+])('reports the renamed file as $serverName without its upload id', async ({ serverName, message }) => {
+  const { props, result } = setup();
+  const id = '1791115824360-0b5c1c5e-6f0e-4b0e-9d0f-3a1f5c7e9b21-';
+  const media = { key: `trip/${id}${serverName}`, url: '/test-media/photo', type: 'image' };
+  props.authorizedFetch.mockResolvedValueOnce(Response.json({ media }));
+  await act(() => result.current.openRename({ key: `trip/${id}old.jpg`, isFolder: false }));
+  await act(() => result.current.handleRename('photo.jpg'));
+  expect(props.pushMessage).toHaveBeenLastCalledWith(message, 'success');
+});
 it('moves a large selection in bounded requests while keeping same-parent items in place', async () => {
   const { props, result } = setup();
   const moved = await result.current.handleMove([...items, { key: 'destination/stays.jpg', isFolder: false }], 'destination');

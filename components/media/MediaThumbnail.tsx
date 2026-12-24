@@ -21,21 +21,6 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
   const [canPreview, setCanPreview] = useState(true);
   const [shouldLoad, setShouldLoad] = useState(false);
   const [wantsPlayback, setWantsPlayback] = useState(false);
-  const hasNotifiedRef = useRef(false);
-
-  const notifyReady = useCallback(() => {
-    if (hasNotifiedRef.current) return;
-    hasNotifiedRef.current = true;
-    onReady();
-  }, [onReady]);
-
-  useEffect(() => {
-    hasNotifiedRef.current = false;
-    const video = videoRef.current;
-    if (!video) return undefined;
-
-    setCanPreview(true);
-  }, [src, notifyReady]);
 
   // 接近視窗才載入；捲離一段距離後釋放，一路往下捲時才不會每支影片都留著幾 MB 的緩衝。
   useEffect(() => {
@@ -70,10 +55,10 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
     let cancelled = false;
     void video.play().catch(() => {
       // Leaving a card can cancel play() before it resolves; that is not a format error.
-      if (!cancelled) { setCanPreview(false); notifyReady(); }
+      if (!cancelled) { setCanPreview(false); onReady(); }
     });
     return () => { cancelled = true; video.pause(); };
-  }, [shouldLoad, wantsPlayback, notifyReady]);
+  }, [shouldLoad, wantsPlayback, onReady]);
 
   const startPreview = () => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -105,10 +90,8 @@ function VideoPreview({ src, alt, onReady }: { src: string; alt: string; onReady
       aria-label={alt}
       onPointerEnter={startPreview}
       onPointerLeave={() => setWantsPlayback(false)}
-      onFocus={startPreview}
-      onBlur={() => setWantsPlayback(false)}
-      onLoadedData={notifyReady}
-      onError={() => { setCanPreview(false); notifyReady(); }}
+      onLoadedData={onReady}
+      onError={() => { setCanPreview(false); onReady(); }}
     />
   );
 }
@@ -145,7 +128,6 @@ export function MediaThumbnail({ media }: { media: MediaFile }) {
         />
       ) : (
         <>
-          {!isLoaded && <div className="pointer-events-none absolute inset-0 backdrop-blur-sm transition-opacity duration-500" />}
           <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} />
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
             <span className="flex size-12 items-center justify-center rounded-full border border-white/20 bg-surface-950/60 text-white shadow-lg">

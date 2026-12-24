@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fetchUploadLimits, needsLocationWarning, prepareUploadFiles, uploadFiles } from '@/lib/upload/client';
 import { isAllowedMediaMime, UPLOAD_INPUT_ACCEPT } from '@/lib/upload/constants';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function captureUpload(status = 201) {
   let body!: FormData;
@@ -24,6 +24,23 @@ it('preserves animated formats instead of converting their first frame into a st
   await uploadFiles({ files: await prepareUploadFiles([file]), path: '' });
   expect(decode).not.toHaveBeenCalled();
   expect(sentFile().type).toBe('image/gif'); expect(sentFile().size).toBe(file.size);
+});
+
+it('asks a browser without WebP output only once, then encodes every image as JPEG', async () => {
+  vi.resetModules();
+  const client = await import('@/lib/upload/client');
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1000, height: 500, close() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} } as never);
+  const requested: string[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done, type) => {
+    requested.push(type!);
+    done(new Blob(['x'], { type: type === 'image/webp' ? 'image/png' : type }));
+  });
+  const png = (name: string) => new File([new Uint8Array(40 * 1024)], name, { type: 'image/png' });
+  const files = await client.prepareUploadFiles([png('a.png'), png('b.png'), new File(['x'], 'c.jpg', { type: 'image/jpeg' })]);
+  expect(requested).toEqual(['image/webp', 'image/jpeg', 'image/jpeg', 'image/jpeg']);
+  expect(files.map(file => [file.name, file.type])).toEqual([['a.png', 'image/png'], ['b.png', 'image/png'], ['c.jpg', 'image/jpeg']]);
+  expect(client.uploadBytes(files[0])).toBe(40 * 1024 + 1);
 });
 
 it('explains an expired session when the upload limits are refused', async () => {
