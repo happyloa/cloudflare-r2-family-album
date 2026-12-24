@@ -178,7 +178,7 @@ export function MediaSection({
                     {getMediaName(item.key)}
                   </p>
                   {item.lastModified ? (
-                    <p className="text-xs text-surface-400">更新：{formatTimestamp(item.lastModified)}</p>
+                    <p className="text-xs text-surface-400">日期：{formatTimestamp(item.lastModified)}</p>
                   ) : null}
                 </div>
               </button>

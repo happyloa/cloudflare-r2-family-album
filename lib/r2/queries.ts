@@ -11,6 +11,7 @@ import {
   R2ActionError,
 } from "./core";
 import { isTrashPath } from '../trash-policy';
+import { getUploadTime } from '../media-name';
 import { normalizePath } from '../path';
 
 // Worker 使用 Durable Object 的持久統計。直接呼叫此函式時，仍共用短期快取及正在進行的掃描。
@@ -49,7 +50,7 @@ export async function listMedia(prefix = "", options: ListMediaOptions = {}): Pr
     ...(thumbnailKey(item.customMetadata) ? { thumbnailUrl: encodeKeyForUrl(item.key) + '&thumb=1' } : {}),
     type: inferType(item.key),
     size: item.size,
-    lastModified: item.lastModified,
+    lastModified: getUploadTime(item.key) ?? item.lastModified,
   }));
 
   return {

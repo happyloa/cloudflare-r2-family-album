@@ -23,7 +23,7 @@ it('keeps public browsing outside the mutation queue and coordinates all writes'
   await worker.fetch(browsing, env, ctx);
   expect(mocks.fetch).toHaveBeenCalledWith(browsing, env, ctx);
   expect(getByName).not.toHaveBeenCalled();
-  for (const [path, method] of [['/api/media', 'PATCH'], ['/api/upload', 'POST'], ['/api/trash', 'DELETE'], ['/api/%6dedia/', 'PATCH'], ['/api/media/usage?force=true', 'GET'], ['/api/upload', 'GET'], ['/api/trash', 'GET']]) {
+  for (const [path, method] of [['/api/media', 'PATCH'], ['/api/upload', 'POST'], ['/api/trash', 'DELETE'], ['/api/%6dedia/', 'PATCH'], ['/api/media/usage?force=true', 'GET'], ['/api/upload', 'GET'], ['/api/trash', 'GET'], ['/%61pi/trash', 'GET']]) {
     const request = new Request(`https://album.test${path}`, { method });
     await worker.fetch(request, env, ctx);
     expect(coordinator.fetch).toHaveBeenLastCalledWith(request);

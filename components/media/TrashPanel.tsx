@@ -155,7 +155,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
               })}
             </div>
             {cursor ? <button type="button" onClick={() => void load(cursor)} disabled={loading || working} className="mx-auto block cursor-pointer rounded-lg border border-surface-700 px-4 py-2 text-sm text-surface-200 disabled:cursor-wait disabled:opacity-50">{loading ? '載入中…' : '載入更多垃圾桶媒體'}</button> : null}
-            {files.length ? <p className="text-center text-xs text-surface-400">{cursor ? '已載入' : '共'} {files.length} 個媒體。同名項目不會被覆寫；到期後無法還原。</p> : null}
+            {files.length ? <p className="text-center text-xs text-surface-400">{cursor ? `已載入 ${files.length} 個媒體，較晚移入的還沒載入，請按「載入更多垃圾桶媒體」。` : `共 ${files.length} 個媒體。`}同名項目不會被覆寫；到期後無法還原。</p> : null}
           </div>
         </div>
       </div>

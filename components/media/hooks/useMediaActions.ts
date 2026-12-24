@@ -237,8 +237,8 @@ export function useMediaActions({
     const confirmed = await confirm({
       title: "刪除項目",
       message: fileCount === 0
-        ? `將移除資料夾？${folderNotice}`
-        : `將 ${fileCount} 個媒體移入垃圾桶？保留期內可從垃圾桶還原。${folderCount ? folderNotice : ''}`,
+        ? `將移除 ${folderCount} 個資料夾？${folderNotice}`
+        : `將 ${fileCount} 個媒體移入垃圾桶？保留期內可從垃圾桶還原。${folderCount ? `另外移除 ${folderCount} 個資料夾，${folderNotice}` : ''}`,
       confirmLabel: "確定",
       danger: true,
     });

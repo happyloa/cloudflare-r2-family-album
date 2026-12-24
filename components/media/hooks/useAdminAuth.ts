@@ -198,7 +198,7 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         headers.set("x-admin-token", token);
       }
       const response = await fetch(input, { ...init, headers, redirect: 'error' });
-      if (response.status === 401 && token && token === adminTokenRef.current) clearAdminSession();
+      if (response.status === 401 && token && token === adminTokenRef.current) clearAdminSession("管理模式已逾時，請重新輸入。");
       return response;
     },
     [clearAdminSession],

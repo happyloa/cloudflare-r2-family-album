@@ -7,7 +7,7 @@ const photo = (key: string, size = 100) => ({ key, size, url: `/test-media/${enc
 async function fixture(page: Page, paginated = false) {
   const folders = new Set(['2025旅行', '2025旅行/目的地', '2024回憶']);
   const files = new Map(['photo.jpg', 'unsupported.heic', 'video.mp4'].map(key => [key, photo(key)]));
-  if (paginated) for (let index = 0; index < 52; index++) files.set(`extra-${index}.jpg`, photo(`extra-${index}.jpg`));
+  if (paginated) for (let index = 0; index < 52; index++) files.set(`extra-${index}.jpg`, { ...photo(`extra-${index}.jpg`), lastModified: new Date(Date.UTC(2026, 10, 1, 0, index)).toISOString() });
   const mutations: string[] = [];
   const trash = new Map<string, ReturnType<typeof photo> & { originalKey: string; trashedAt: string; expiresAt: string }>();
   let failMove = false;
@@ -29,7 +29,8 @@ async function fixture(page: Page, paginated = false) {
         ...[...files.values()].filter(item => parent(item.key) === prefix).map(file => ({ file })),
       ];
       const offset = Number(url.searchParams.get('cursor') ?? 0);
-      const limit = Number(url.searchParams.get('limit') ?? 48);
+      // The paginated fixture returns short pages, as R2 may, so a listing always needs several requests.
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? 48), paginated ? 20 : 200);
       const slice = entries.slice(offset, offset + limit);
       return json({ prefix, folders: slice.flatMap(item => 'folder' in item ? [item.folder] : []), files: slice.flatMap(item => 'file' in item ? [item.file] : []), nextCursor: offset + limit < entries.length ? String(offset + limit) : null });
     }
@@ -183,6 +184,39 @@ test('public browsing, folder history, preview, keyboard navigation and responsi
   await page.screenshot({ path: `.cache/${testInfo.project.name}-album.png`, fullPage: true });
 });
 
+test('back closes the preview first, and folders open at the top', async ({ page }) => {
+  const state = await fixture(page);
+  for (let index = 0; index < 30; index++) {
+    for (const prefix of ['', '2025旅行/']) state.files.set(`${prefix}p${index}.jpg`, photo(`${prefix}p${index}.jpg`));
+  }
+  await page.goto('/');
+  const folder = page.getByRole('button', { name: '開啟資料夾 2025旅行', exact: true });
+  await expect(folder).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await folder.evaluate((element: HTMLElement) => element.click());
+  await expect(page.getByRole('button', { name: '開啟資料夾 目的地' })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  const dialog = page.getByRole('dialog');
+  const item = page.getByRole('button', { name: '預覽媒體 p5.jpg', exact: true });
+  await item.click(); await expect(dialog).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  const scrolled = await page.evaluate(() => window.scrollY);
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/folder=/);
+  await expect(item).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+
+  // Closing on screen removes the extra history entry, so one more back leaves the folder.
+  await item.click(); await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  await expect(item).toBeFocused();
+  await page.goBack();
+  await expect(page).not.toHaveURL(/folder=/);
+  await expect(folder).toBeVisible();
+});
+
 test('video thumbnails request media only when approaching the viewport', async ({ page }) => {
   const state = await fixture(page);
   state.files.clear();
@@ -308,7 +342,6 @@ test('destination pagination retries without discarding loaded folders', async (
   });
   await more(page, 'photo.jpg'); await page.getByRole('menuitem', { name: /移動$/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: '載入更多', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '2025旅行，進入資料夾', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '再試一次', exact: true }).click();
@@ -366,6 +399,9 @@ test('search reveals collapsed folders and finds media on later pages', async ({
   await page.addInitScript(() => localStorage.setItem('familyAlbum.folderGroups.collapsed', '{"2024":true}'));
   await fixture(page, true);
   await page.goto('/');
+  // Pages arrive oldest first; the newest photo must still be on top without scrolling.
+  await expect(page.locator('article button[aria-label^="預覽媒體"]').first()).toHaveAttribute('aria-label', '預覽媒體 extra-51.jpg');
+  await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(55);
   const search = page.getByRole('searchbox', { name: '搜尋資料夾與媒體' });
   await search.fill('2024');
   await expect(page.getByRole('button', { name: '開啟資料夾 2024回憶' })).toBeVisible();

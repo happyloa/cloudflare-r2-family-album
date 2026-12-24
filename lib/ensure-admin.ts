@@ -82,9 +82,22 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 // ── 取得客戶端 IP ──
 
+// 一條家用或行動線路通常拿到整個 IPv6 /64，可以任意換位址，所以用前四組當成同一個來源。
+function rateLimitSource(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const tailGroups = tail ? tail.split(":") : [];
+    while (groups.length + tailGroups.length < 8) groups.push("0");
+    groups.push(...tailGroups);
+  }
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+}
+
 function getClientIp(request: Request): string {
   const cfIp = request.headers.get("cf-connecting-ip");
-  if (cfIp) return cfIp;
+  if (cfIp) return rateLimitSource(cfIp);
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) return forwarded.split(",")[0]?.trim() ?? "unknown";
   return "unknown";
@@ -93,7 +106,7 @@ function getClientIp(request: Request): string {
 // ── 主要匯出 ──
 
 /**
- * 執行管理員認證流程（速率限制檢查 + 密碼驗證）
+ * 執行管理員認證流程（來源與 session 檢查 → 速率限制 → 密碼驗證）
  * 回傳 NextResponse 表示認證失敗，null 表示通過
  */
 export async function requireAdmin(
@@ -104,18 +117,6 @@ export async function requireAdmin(
   const key = `${RATE_LIMIT_KEY_PREFIX}:${ip}`;
   const retryMinutes = Math.ceil(RATE_LIMIT_WINDOW_MS / 60000);
 
-  // 速率限制檢查
-  if (getCount(key) >= MAX_FAILURES || isTrackingFull(key)) {
-    return NextResponse.json(
-      {
-        error: `因密碼輸入不正確，請於 ${retryMinutes} 分鐘後再試。`,
-        retryAfterMinutes: retryMinutes,
-      },
-      { status: 429 },
-    );
-  }
-
-  // 密碼驗證
   const adminToken = process.env.ADMIN_ACCESS_TOKEN;
   if (!adminToken) {
     console.error("Missing ADMIN_ACCESS_TOKEN");
@@ -139,6 +140,19 @@ export async function requireAdmin(
       return NextResponse.json({ error: 'Session expired' }, { status: 401 });
     }
   }
+
+  // 速率限制只管猜密碼。放在 session 驗證之後，同一網路有人打錯密碼時，已登入的家人仍能繼續操作。
+  if (getCount(key) >= MAX_FAILURES || isTrackingFull(key)) {
+    return NextResponse.json(
+      {
+        error: `因密碼輸入不正確，請於 ${retryMinutes} 分鐘後再試。`,
+        retryAfterMinutes: retryMinutes,
+      },
+      { status: 429 },
+    );
+  }
+
+  // 密碼驗證
   if (!providedToken || !timingSafeEqual(providedToken, adminToken)) {
     const failures = increment(key);
     if (failures >= MAX_FAILURES) {

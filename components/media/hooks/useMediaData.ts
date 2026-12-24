@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMediaName } from '@/lib/media-name';
 
 import { sanitizePath } from '@/lib/path';
-import { FolderItem, MediaFile, MediaResponse, MediaTarget, MessageTone } from '../types';
+import { fetchListingPage, ListingHttpError } from '../listing';
+import { FolderItem, MediaFile, MediaTarget, MessageTone } from '../types';
 
 type FilterOption = 'all' | 'image' | 'video';
 export type SortKey = 'name' | 'date' | 'size';
 export type SortDir = 'asc' | 'desc';
 
-const PAGE_SIZE = 48;
+// API 允許的上限。R2 只能依 key 由舊到新列出，必須載完整個資料夾才能正確地由新到舊排序，
+// 也才看得到排在照片後面的子資料夾。縮圖本來就是捲到附近才下載。
+const PAGE_SIZE = 200;
 // 排序時每次比較都呼叫 localeCompare(…, 'zh-Hant', …) 會重建 Collator，共用一個就好。
 const nameCollator = new Intl.Collator('zh-Hant', { numeric: true });
 
@@ -31,6 +34,15 @@ function prependOrReplaceItems<T extends { key: string }>(current: T[], incoming
   const incomingKeys = new Set(incoming.map((item) => item.key));
   return [...incoming, ...current.filter((item) => !incomingKeys.has(item.key))];
 }
+
+function describeListingError(error: unknown) {
+  if (error instanceof ListingHttpError) {
+    return error.status === 429 ? '請稍後再試，系統暫時忙碌。' : '無法載入媒體，請稍後再試。';
+  }
+  if (error instanceof DOMException && error.name === 'AbortError') return '載入逾時，請再次嘗試或檢查網路。';
+  return '載入媒體時發生錯誤，請稍後再試。';
+}
+
 function getFolderFromUrl() {
   if (typeof window === 'undefined') return '';
   return new URL(window.location.href).searchParams.get('folder') ?? '';
@@ -50,7 +62,7 @@ type UseMediaDataProps = {
 
 /**
  * useMediaData Hook: 媒體資料管理
- * 包含：API 資料載入、過濾、搜尋、排序、無限捲動分批渲染，以及樂觀更新用的本地 mutators。
+ * 包含：API 資料載入、過濾、搜尋、排序、分頁載入，以及樂觀更新用的本地 mutators。
  */
 export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataProps) {
   const [files, setFiles] = useState<MediaFile[]>([]);
@@ -67,6 +79,8 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     if (safePrefix === currentPrefixRef.current) return;
     currentPrefixRef.current = safePrefix;
     syncFolderInUrl(safePrefix);
+    // pushState 不會重設捲動位置；要在它之後捲動，返回時才會回到上一個資料夾原本的位置。
+    window.scrollTo(0, 0);
     setCurrentPrefixState(safePrefix);
   }, []);
   const [filter, setFilter] = useState<FilterOption>('all');
@@ -87,17 +101,9 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const requestControllerRef = useRef<AbortController | null>(null);
   const loadingRef = useRef(false);
   const loadingMoreRef = useRef(false);
-  // 隨時反映目前已載入的 files/folders，供背景對帳判斷「使用者原本已捲動載入多少」，
-  // 不放進 loadMedia 的 useCallback 依賴（那會讓 loadMedia 每次資料變動就重建，
-  // 連帶讓下面依賴 loadMedia 的 useEffect 重新觸發，變成無窮重新載入）。
-  const itemsSnapshotRef = useRef<{ files: MediaFile[]; folders: FolderItem[] }>({ files: [], folders: [] });
-  useEffect(() => {
-    itemsSnapshotRef.current = { files, folders };
-  }, [files, folders]);
 
-  // 載入媒體列表。silent=true 時不顯示骨架，用於樂觀更新後的背景對帳。
-  // 背景對帳（silent）且資料夾沒變時，會重新抓回使用者原本已捲動載入的所有分頁，
-  // 不會把清單砍回第一頁；一般導覽（非 silent，或切換到別的資料夾）則一律從第一頁開始。
+  // 載入整個資料夾的清單。silent=true 時不顯示骨架，用於樂觀更新後的背景對帳。
+  // 中途失敗時，一般載入保留已讀到的分頁，由「載入更多」接續；背景對帳則維持原畫面。
   const loadMedia = useCallback(
     async (prefix = currentPrefixRef.current, options: { silent?: boolean } = {}) => {
       // A delayed silent reconcile for a folder that is no longer open must not
@@ -124,95 +130,63 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
         setLoading(true);
       }
 
-      const isReconcile = Boolean(options.silent) && prefix === currentPrefixRef.current;
-      const targetCount = isReconcile
-        ? itemsSnapshotRef.current.files.length + itemsSnapshotRef.current.folders.length
-        : 0;
-
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const controller = new AbortController();
       requestControllerRef.current = controller;
-      const timeoutId = controller ? window.setTimeout(() => controller.abort(), 10000) : null;
+      const isStale = () => requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current;
+
+      let mergedFiles: MediaFile[] = [];
+      let mergedFolders: FolderItem[] = [];
+      let resolvedPrefix: string | null = null;
+      let cursor: string | null = null;
+      let failure: unknown = null;
 
       try {
-        let mergedFiles: MediaFile[] = [];
-        let mergedFolders: FolderItem[] = [];
-        let resolvedPrefix = prefix;
-        let nextPageCursor: string | null = null;
-        let cursor: string | undefined;
-
         do {
-          const params = new URLSearchParams({
-            prefix,
-            limit: String(PAGE_SIZE)
-          });
-          if (cursor) params.set('cursor', cursor);
-
-          const response = await fetch(`/api/media?${params.toString()}`, {
-            signal: controller?.signal
-          });
-
-          if (
-            requestSequence !== requestSequenceRef.current ||
-            prefix !== currentPrefixRef.current
-          ) {
-            return;
-          }
-          if (!response.ok) {
-            const content = response.status === 429 ? '請稍後再試，系統暫時忙碌。' : '無法載入媒體，請稍後再試。';
-            pushMessage(content, 'error');
-            if (!options.silent) setLoadError(content);
-            return;
-          }
-
-          const data: MediaResponse = await response.json();
+          const data = await fetchListingPage({ prefix, cursor, limit: PAGE_SIZE, controller });
           // 使用者可能已經切換到別的資料夾，過期的回應（尤其是背景對帳）不套用，
           // 避免畫面被拉回已經離開的舊資料夾。
-          if (requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current) return;
-
+          if (isStale()) return;
           resolvedPrefix = data.prefix;
           mergedFiles = mergeItemsByKey(mergedFiles, data.files);
           mergedFolders = mergeItemsByKey(mergedFolders, data.folders);
-          nextPageCursor = data.nextCursor ?? null;
-          cursor = nextPageCursor ?? undefined;
-        } while (cursor && mergedFiles.length + mergedFolders.length < targetCount);
-
-        setFiles(mergedFiles);
-        setFolders(mergedFolders);
-        setLoadError(null);
-        nextCursorRef.current = nextPageCursor;
-        setNextCursor(nextPageCursor);
-        loadedPrefixRef.current = resolvedPrefix;
-        if (resolvedPrefix !== currentPrefixRef.current) {
-          setCurrentPrefix(resolvedPrefix);
-        }
+          cursor = data.nextCursor ?? null;
+        } while (cursor);
       } catch (error) {
-        if (
-          requestSequence !== requestSequenceRef.current ||
-          prefix !== currentPrefixRef.current
-        ) return;
-        if (error instanceof DOMException && error.name === 'AbortError') {
-          if (!options.silent) pushMessage('載入逾時，請再次嘗試或檢查網路。', 'error');
-        } else if (!options.silent) {
-          pushMessage('載入媒體時發生錯誤，請稍後再試。', 'error');
-        } else {
-          // 背景對帳失敗不打擾使用者，但至少留下紀錄方便日後排查「畫面跟 R2 對不上」的回報。
-          console.warn(`[useMediaData] silent reconcile failed for prefix "${prefix}"`, error);
-        }
-        if (!options.silent) {
-          setLoadError('無法載入這個資料夾，請檢查連線後再試一次。');
-        }
+        failure = error;
       } finally {
-        if (timeoutId) {
-          window.clearTimeout(timeoutId);
-        }
         // The prefix can change before its replacement request starts. The
         // latest request still owns the loading flag and must release it.
-        if (requestSequence !== requestSequenceRef.current) return;
-        if (requestControllerRef.current === controller) {
+        if (requestSequence === requestSequenceRef.current) {
           requestControllerRef.current = null;
+          loadingRef.current = false;
+          setLoading(false);
         }
-        loadingRef.current = false;
-        setLoading(false);
+      }
+      if (isStale()) return;
+
+      if (failure && options.silent) {
+        // 背景對帳失敗不蓋掉畫面，但留下紀錄方便日後排查「畫面跟 R2 對不上」的回報。
+        console.warn(`[useMediaData] silent reconcile failed for prefix "${prefix}"`, failure);
+        if (failure instanceof ListingHttpError) pushMessage(describeListingError(failure), 'error');
+        return;
+      }
+      if (failure) {
+        pushMessage(describeListingError(failure), 'error');
+        if (resolvedPrefix === null) {
+          setLoadError('無法載入這個資料夾，請檢查連線後再試一次。');
+          return;
+        }
+      }
+
+      setFiles(mergedFiles);
+      setFolders(mergedFolders);
+      setLoadError(null);
+      setPaginationError(Boolean(failure));
+      nextCursorRef.current = cursor;
+      setNextCursor(cursor);
+      if (resolvedPrefix !== null) {
+        loadedPrefixRef.current = resolvedPrefix;
+        setCurrentPrefix(resolvedPrefix);
       }
     },
     [pushMessage]
@@ -328,7 +302,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
     return sortedFolders.filter((folder) => (folder.name || '').toLowerCase().includes(normalizedQuery));
   }, [sortedFolders, normalizedQuery]);
 
-  // Filters and sorting apply to every file loaded from the server so far.
+  // 只有載入中途失敗時才會有剩下的分頁。
   const hasMore = nextCursor !== null;
   const loadMore = useCallback(async () => {
     const cursor = nextCursorRef.current;
@@ -346,85 +320,41 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
 
     const requestSequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestSequence;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const controller = new AbortController();
     requestControllerRef.current = controller;
+    const isStale = () => requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     setPaginationError(false);
 
-    const timeoutId = controller ? window.setTimeout(() => controller.abort(), 10000) : null;
-    const params = new URLSearchParams({
-      prefix,
-      limit: String(PAGE_SIZE),
-      cursor
-    });
-
     try {
-      const response = await fetch(`/api/media?${params.toString()}`, {
-        signal: controller?.signal
-      });
-
-      if (
-        requestSequence !== requestSequenceRef.current ||
-        prefix !== currentPrefixRef.current
-      ) {
-        return;
-      }
-
-      if (!response.ok) {
-        const content = response.status === 429
-          ? '請稍後再試，系統暫時忙碌。'
-          : '無法載入更多媒體，請稍後再試。';
-        pushMessage(content, 'error');
-        setPaginationError(true);
-        return;
-      }
-
-      const data: MediaResponse = await response.json();
-      if (requestSequence !== requestSequenceRef.current || prefix !== currentPrefixRef.current) return;
-      const nextPageCursor = data.nextCursor ?? null;
-      if (nextPageCursor === cursor) {
-        setPaginationError(true);
-        pushMessage('伺服器回傳重複分頁，請重新整理後再試。', 'error');
-        return;
-      }
+      const data = await fetchListingPage({ prefix, cursor, limit: PAGE_SIZE, controller });
+      if (isStale()) return;
       setFiles((current) => mergeItemsByKey(current, data.files));
       setFolders((current) => mergeItemsByKey(current, data.folders));
-      nextCursorRef.current = nextPageCursor;
-      setNextCursor(nextPageCursor);
+      nextCursorRef.current = data.nextCursor ?? null;
+      setNextCursor(nextCursorRef.current);
     } catch (error) {
-      if (
-        requestSequence !== requestSequenceRef.current ||
-        prefix !== currentPrefixRef.current
-      ) return;
+      if (isStale()) return;
       setPaginationError(true);
-      pushMessage('載入更多媒體時發生錯誤或逾時，請再試一次。', 'error');
+      pushMessage(describeListingError(error), 'error');
     } finally {
-      if (timeoutId) {
-        window.clearTimeout(timeoutId);
-      }
-      if (
-        requestSequence !== requestSequenceRef.current ||
-        prefix !== currentPrefixRef.current
-      ) return;
-      if (requestControllerRef.current === controller) {
+      if (!isStale()) {
         requestControllerRef.current = null;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
     }
   }, [pushMessage]);
 
   useEffect(() => { setPaginationError(false); }, [currentPrefix, searchQuery, filter]);
 
-  // 搜尋或切換類型時補齊目前資料夾的分頁，避免把未載入項目誤報為沒有結果。
+  // 上次載入中斷、使用者按「載入更多」接續成功後，自動補完剩下的分頁；再次失敗就停下來等使用者重試。
   useEffect(() => {
-    if ((!searchQuery.trim() && filter === 'all') || !hasMore || loading || loadingMore || paginationError) return;
+    if (!hasMore || loading || loadingMore || paginationError) return;
     const timer = window.setTimeout(() => void loadMore(), 250);
     return () => window.clearTimeout(timer);
-  }, [searchQuery, filter, hasMore, loading, loadingMore, paginationError, loadMore, nextCursor]);
-
-  // Server cursor pagination appends each loaded page to the local listing.
+  }, [hasMore, loading, loadingMore, paginationError, loadMore, nextCursor]);
 
   return {
     files,

@@ -12,7 +12,7 @@ import { MAX_ADMIN_TOKEN_LENGTH } from './media/constants';
 import { MAX_FOLDER_DEPTH } from '@/lib/constants';
 import { DropzoneOverlay } from './media/DropzoneOverlay';
 import { EmptyState } from './media/EmptyState';
-import { FolderGrid } from './media/FolderGrid';
+import { FolderGrid, groupFoldersByYear } from './media/FolderGrid';
 import { useAdminAuth } from './media/hooks/useAdminAuth';
 import { useBucketUsage } from './media/hooks/useBucketUsage';
 import { useContextMenu } from './media/hooks/useContextMenu';
@@ -21,6 +21,7 @@ import { useDropUpload } from './media/hooks/useDropUpload';
 import { useMediaActions } from './media/hooks/useMediaActions';
 import { useMediaData } from './media/hooks/useMediaData';
 import { useMediaDragDrop } from './media/hooks/useMediaDragDrop';
+import { useMediaPreview } from './media/hooks/useMediaPreview';
 import { useMessage } from './media/hooks/useMessage';
 import { makeSelectionId, useSelection } from './media/hooks/useSelection';
 import { MediaPreviewModal } from './media/MediaPreviewModal';
@@ -35,14 +36,9 @@ import { SelectionToolbar } from './media/SelectionToolbar';
 import { Toolbar } from './media/Toolbar';
 import { TrashPanel } from './media/TrashPanel';
 import { getDepth, getPathSegments, getPathTrail } from '@/lib/path';
-import { MediaFile, MediaTarget } from './media/types';
+import { MediaTarget } from './media/types';
 
 type Breadcrumb = { label: string; key: string };
-
-type PreviewState = {
-  media: MediaFile | null;
-  trigger: HTMLElement | null;
-};
 
 /**
  * MediaGrid Component: 專案核心元件
@@ -119,14 +115,16 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   });
 
   // 選取項目順序：資料夾在前、檔案在後（供範圍選取）。
-  // 用「已篩選的完整清單」而非僅已載入的部分，範圍選取才不會漏掉項目。
-  const orderedIds = useMemo(
-    () => [
-      ...filteredFolders.map((folder) => makeSelectionId(folder.key, true)),
+  // 根目錄的資料夾依年份分組顯示，這裡用同樣的順序，範圍選取才不會選到畫面上不相鄰的項目。
+  const orderedIds = useMemo(() => {
+    const visibleFolders = currentPrefix === ''
+      ? groupFoldersByYear(filteredFolders).flatMap(([, group]) => group)
+      : filteredFolders;
+    return [
+      ...visibleFolders.map((folder) => makeSelectionId(folder.key, true)),
       ...filteredFiles.map((file) => makeSelectionId(file.key, false))
-    ],
-    [filteredFolders, filteredFiles]
-  );
+    ];
+  }, [currentPrefix, filteredFolders, filteredFiles]);
   const selection = useSelection(orderedIds);
   const { menu, openMenu, closeMenu } = useContextMenu();
 
@@ -143,15 +141,14 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     upsertLocalItems
   });
 
-  const [preview, setPreview] = useState<PreviewState>({ media: null, trigger: null });
+  const { preview, openPreview, closePreview, showInPreview } = useMediaPreview();
   const [moveItems, setMoveItems] = useState<MediaTarget[] | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  // 切換資料夾（含瀏覽器返回）時清除選取並關閉預覽，預覽不會停在上一個資料夾的媒體
+  // 切換資料夾（含瀏覽器返回）時清除選取；預覽由 useMediaPreview 在返回時關閉
   useEffect(() => {
     selection.clear();
-    setPreview({ media: null, trigger: null });
   }, [currentPrefix]);
 
   // 管理模式逾時或登出後，關閉需要管理權限的對話框並清除選取，避免送出沒有密碼的請求
@@ -217,7 +214,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
       return;
     }
     const file = files.find((item) => item.key === target.key);
-    if (file) setPreview({ media: file, trigger: null });
+    if (file) openPreview(file, null);
   };
 
   const contextItems: ContextMenuItem[] = useMemo(() => {
@@ -452,7 +449,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
             hasMore={hasMore}
             loadingMore={loadingMore}
             onLoadMore={loadMore}
-            onSelect={(file, trigger) => setPreview({ media: file, trigger })}
+            onSelect={openPreview}
             filterLabel={filterLabel}
             filter={filter}
             filterVisible={filterVisible}
@@ -493,8 +490,8 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
       <MediaPreviewModal
         media={preview.media}
         allFiles={filteredFiles}
-        onClose={() => setPreview({ media: null, trigger: null })}
-        onNavigate={(file) => setPreview((prev) => ({ media: file, trigger: prev.trigger }))}
+        onClose={closePreview}
+        onNavigate={showInPreview}
         triggerElement={preview.trigger}
       />
 

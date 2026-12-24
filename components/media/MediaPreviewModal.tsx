@@ -213,6 +213,8 @@ export function MediaPreviewModal({
                 draggable={false}
                 preload="metadata"
                 playsInline
+                // 省流量或禁止自動播放時只會載入中繼資料，也要顯示控制列才能按播放。
+                onLoadedMetadata={markLoaded}
                 onCanPlay={markLoaded}
                 onLoadedData={markLoaded}
                 onError={() => setFailedUrl(media.url)}

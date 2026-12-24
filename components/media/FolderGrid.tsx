@@ -11,6 +11,20 @@ type ItemModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean 
 // 記住各年份分組的收合狀態（跨重新整理/導覽）
 const GROUP_STORAGE_KEY = 'familyAlbum.folderGroups.collapsed';
 
+/** 依名稱開頭的 4 位數年份分組（無年份者歸「其他」），年份新到舊。範圍選取也用這個順序，才會和畫面一致。 */
+export function groupFoldersByYear(folders: FolderItem[]) {
+  const groups = new Map<string, FolderItem[]>();
+  for (const folder of folders) {
+    const year = /^\d{4}/.exec(folder.name)?.[0] ?? '其他';
+    groups.set(year, [...(groups.get(year) ?? []), folder]);
+  }
+  return [...groups].sort(([a], [b]) => {
+    if (a === '其他') return 1;
+    if (b === '其他') return -1;
+    return b.localeCompare(a);
+  });
+}
+
 export function FolderGrid({
   folders,
   isAdmin,
@@ -62,21 +76,7 @@ export function FolderGrid({
     }
   }, [collapsedGroups]);
 
-  // 依名稱開頭的 4 位數年份分組（無年份者歸「其他」），年份新到舊排序
-  const { groupedFolders, sortedYears } = useMemo(() => {
-    const groups: Record<string, FolderItem[]> = {};
-    folders.forEach((folder) => {
-      const match = folder.name?.match(/^(\d{4})/);
-      const year = match ? match[1] : '其他';
-      (groups[year] ??= []).push(folder);
-    });
-    const years = Object.keys(groups).sort((a, b) => {
-      if (a === '其他') return 1;
-      if (b === '其他') return -1;
-      return b.localeCompare(a);
-    });
-    return { groupedFolders: groups, sortedYears: years };
-  }, [folders]);
+  const folderGroups = useMemo(() => groupFoldersByYear(folders), [folders]);
 
   if (!folders.length) return null;
 
@@ -87,10 +87,10 @@ export function FolderGrid({
     setCollapsedGroups((prev) => ({ ...prev, [year]: isGroupExpanded(year) }));
 
   // 全部展開 / 全部收合
-  const allExpanded = sortedYears.every((year) => isGroupExpanded(year));
+  const allExpanded = folderGroups.every(([year]) => isGroupExpanded(year));
   const toggleAll = () => {
     const next: Record<string, boolean> = {};
-    sortedYears.forEach((year) => {
+    folderGroups.forEach(([year]) => {
       next[year] = allExpanded; // 目前全展開 → 全收合（true）；否則全展開（false）
     });
     setCollapsedGroups(next);
@@ -247,7 +247,7 @@ export function FolderGrid({
             {folders.length} 個
           </span>
         </div>
-        {isRootLevel && sortedYears.length > 1 && !searching ? (
+        {isRootLevel && folderGroups.length > 1 && !searching ? (
           <button
             type="button"
             onClick={toggleAll}
@@ -262,8 +262,7 @@ export function FolderGrid({
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{folders.map(renderCard)}</div>
       ) : (
         <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6 lg:grid-cols-3">
-          {sortedYears.map((year) => {
-            const groupFolders = groupedFolders[year];
+          {folderGroups.map(([year, groupFolders]) => {
             const expanded = isGroupExpanded(year);
             return (
               <div key={year} className="min-w-0 space-y-2">

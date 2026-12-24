@@ -31,6 +31,19 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect(storage.has('year/journey/')).toBe(true);
   });
 
+  it('keeps the upload date after moving and renaming, and falls back to the R2 date without an upload id', async () => {
+    const uploadedAt = Date.UTC(2024, 4, 6);
+    const key = `${uploadedAt}-12345678-abcd-4abc-9abc-123456789abc-photo.jpg`;
+    storage.set(key, 1); storage.set('trip/', 0); storage.set('trip/plain.jpg', 1);
+    await renameFile(key, 'beach');
+    await moveFile((await listMedia('')).files[0].key, 'trip');
+    await renameFolder('trip', 'journey');
+    const dates = Object.fromEntries((await listMedia('journey')).files.map(file => [file.key.split('-').at(-1), file.lastModified]));
+    expect(dates['beach.jpg']).toBe(new Date(uploadedAt).toISOString());
+    expect(dates['journey/plain.jpg']).toBeTruthy();
+    expect(dates['journey/plain.jpg']).not.toBe(dates['beach.jpg']);
+  });
+
   it('keeps dollar signs in folder names literal when renaming, moving and dissolving', async () => {
     storage.set('trip/photo.jpg', 1);
     expect(await renameFolder('trip', 'A$$B')).toEqual({ key: 'A$$B', name: 'A$$B' });
