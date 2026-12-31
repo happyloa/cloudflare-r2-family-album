@@ -205,6 +205,22 @@ describe('R2 operations with an isolated fake bucket', () => {
     expect(ops('delete')).toHaveLength(0);
   });
 
+  it('reports a vanished folder instead of pretending it was renamed or moved', async () => {
+    storage.set('trip/', 0);
+    await expect(renameFolder('gone', 'renamed')).rejects.toMatchObject({ status: 404 });
+    await expect(moveFolder('gone', 'trip')).rejects.toMatchObject({ status: 404 });
+    expect(Object.fromEntries(storage)).toEqual({ 'trip/': 0 });
+  });
+
+  it('reports which items were already moved when a later one in the batch fails', async () => {
+    storage.set('a.jpg', 1); storage.set('c.jpg', 1);
+    const moved: string[] = [];
+    const items = ['a.jpg', 'gone.jpg', 'c.jpg'].map(key => ({ key, isFolder: false }));
+    await expect(batchMove(items, 'trip', key => moved.push(key))).rejects.toMatchObject({ status: 404 });
+    expect(moved).toEqual(['a.jpg']);
+    expect(Object.fromEntries(storage)).toEqual({ 'trip/a.jpg': 1, 'c.jpg': 1 });
+  });
+
   it('keeps the source and removes the unconfirmed copy when the written size differs', async () => {
     storage.set('original.jpg', 123); copyFailures.add('original.jpg');
     await expect(renameFile('original.jpg', 'renamed')).rejects.toThrow('R2 did not confirm the object copy');

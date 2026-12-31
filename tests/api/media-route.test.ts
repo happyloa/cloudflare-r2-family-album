@@ -37,6 +37,18 @@ describe('media API boundaries', () => {
     expect(mocks.createFolder).not.toHaveBeenCalled(); expect(mocks.batchDelete).not.toHaveBeenCalled();
   });
 
+  it('applies the per-request item limit and says how many items were moved before a failure', async () => {
+    const items = Array.from({ length: 11 }, (_, index) => ({ key: `${index}.jpg` }));
+    const tooMany = await PATCH(request('PATCH', { action: 'batch-move', items, targetPrefix: 'trip' }));
+    expect(tooMany.status).toBe(400);
+    expect(await tooMany.json()).toEqual({ error: '請選擇 1 到 10 個有效項目。' });
+    expect(mocks.batchMove).not.toHaveBeenCalled();
+    mocks.batchMove.mockImplementation(async (_items, _target, onMoved) => { onMoved('0.jpg'); throw new R2ActionError('項目已不存在', 404); });
+    const partial = await PATCH(request('PATCH', { action: 'batch-move', items: items.slice(0, 2), targetPrefix: 'trip' }));
+    expect(partial.status).toBe(404);
+    expect(await partial.json()).toEqual({ error: '項目已不存在', completedKeys: ['0.jpg'] });
+  });
+
   it('returns actionable destination conflicts and subtree depth errors without logging them as faults', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.createFolder.mockRejectedValue(new R2ActionError('目的地已存在', 409));

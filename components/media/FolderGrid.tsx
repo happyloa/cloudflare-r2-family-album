@@ -1,17 +1,16 @@
 'use client';
 
-import { type CSSProperties, type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type Dispatch, type DragEvent, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 
 import { formatFolderDate, parseFolderName } from '@/lib/folder-name';
 import { CardControls } from './CardControls';
 import { type FolderCover, loadFolderCover, onFolderCoverForgotten } from './folderCovers';
 import { type CardInteractionProps, useCardInteractions } from './hooks/useCardInteractions';
+import type { CollapsedGroups } from './hooks/useCollapsedGroups';
 import { makeSelectionId, SelectionId } from './hooks/useSelection';
 import { ChevronDownIcon, FilmIcon } from './icons';
 import { FolderItem } from './types';
 
-// 記住各年份分組的收合狀態（跨重新整理/導覽）
-const GROUP_STORAGE_KEY = 'familyAlbum.folderGroups.collapsed';
 const UNDATED = '其他';
 // 對應 globals.css 裡 .album-grid 在各寬度的欄數。
 const COLUMN_STEPS = [2, 3, 4, 6];
@@ -100,6 +99,8 @@ export function FolderGrid({
   isRootLevel = true,
   searching = false,
   oldestFirst = false,
+  collapsedGroups,
+  onCollapsedGroupsChange,
   isDragging,
   onDropItem,
   onItemDragStart,
@@ -115,6 +116,8 @@ export function FolderGrid({
   isRootLevel?: boolean;
   searching?: boolean;
   oldestFirst?: boolean;
+  collapsedGroups: CollapsedGroups;
+  onCollapsedGroupsChange: Dispatch<SetStateAction<CollapsedGroups>>;
   isDragging?: boolean;
   onDropItem?: (folderKey: string) => void;
   onItemDragStart?: (folderKey: string, event: DragEvent<HTMLElement>) => void;
@@ -122,23 +125,7 @@ export function FolderGrid({
   isSelected: (id: SelectionId) => boolean;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(GROUP_STORAGE_KEY) ?? '{}') ?? {};
-    } catch {
-      return {};
-    }
-  });
   const interactionsFor = useCardInteractions({ isAdmin, selectionMode, onItemClick, onToggleSelect, onContextMenu });
-
-  // 收合狀態變動時寫回 localStorage
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(GROUP_STORAGE_KEY, JSON.stringify(collapsedGroups));
-    } catch {
-      /* 忽略（無痕模式等情況） */
-    }
-  }, [collapsedGroups]);
 
   const folderGroups = useMemo(() => groupFoldersByYear(folders, oldestFirst), [folders, oldestFirst]);
 
@@ -147,7 +134,7 @@ export function FolderGrid({
   // 搜尋時顯示所有符合的群組，不更動原本的收合偏好。
   const isGroupExpanded = (year: string) => searching || !collapsedGroups[year];
   const allExpanded = folderGroups.every(([year]) => isGroupExpanded(year));
-  const toggleAll = () => setCollapsedGroups(Object.fromEntries(folderGroups.map(([year]) => [year, allExpanded])));
+  const toggleAll = () => onCollapsedGroupsChange(Object.fromEntries(folderGroups.map(([year]) => [year, allExpanded])));
 
   const renderCard = (folder: FolderItem) => {
     const id = makeSelectionId(folder.key, true);
@@ -237,7 +224,7 @@ export function FolderGrid({
                 <h3 className="min-w-0">
                   <button
                     type="button"
-                    onClick={() => setCollapsedGroups((previous) => ({ ...previous, [year]: expanded }))}
+                    onClick={() => onCollapsedGroupsChange((previous) => ({ ...previous, [year]: expanded }))}
                     aria-expanded={expanded}
                     disabled={searching}
                     className="group flex min-h-11 items-baseline gap-2.5 rounded-md text-left"

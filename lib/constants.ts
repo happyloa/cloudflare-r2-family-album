@@ -9,6 +9,6 @@ export const MAX_MOVE_ITEMS_PER_REQUEST = 10;
 // 這個項數上限只對檔案足夠；資料夾另外以底下的物件數計，見 lib/r2/mutations.ts 的 chargeCopyBudget。
 export const MAX_TRASH_ITEMS_PER_REQUEST = 10;
 
-// 貯體容量上限（純前端顯示用：上傳前的超額提示、容量條）。這是單一事實來源，
-// UsageBar 與 useDropUpload 都從這裡引用，避免兩處各自寫死同一個數字。
-export const BUCKET_LIMIT_BYTES = 10 * 1000 * 1000 * 1000; // 10GB，與 UsageBar 的十進位顯示一致
+// 貯體容量上限（純前端顯示用：上傳前的超額提示、容量條）。
+export const BUCKET_LIMIT_BYTES = 10 * 1000 * 1000 * 1000; // 10GB，與 UsageMeter 的十進位顯示一致
+export const BUCKET_LIMIT_LABEL = `${BUCKET_LIMIT_BYTES / 1e9} GB`;

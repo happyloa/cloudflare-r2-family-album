@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     if (file !== null) return await streamMedia(request, file, true);
     return json(await listTrash({ cursor }));
   } catch (error) {
-    return errorResponse(error, 'Failed to list trash', '無法載入垃圾桶，請稍後再試', NO_STORE);
+    return errorResponse(error, 'Failed to list trash', '無法載入垃圾桶，請稍後再試。', { headers: NO_STORE });
   }
 }
 

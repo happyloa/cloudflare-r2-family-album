@@ -176,7 +176,7 @@ button:not(:disabled), label:has(> input[type="checkbox"]:not(:disabled)) {
   .field {
     width: 100%;
     min-height: 3rem;
-    border: 1px solid var(--color-surface-600);
+    border: 1px solid var(--color-surface-500);
     border-radius: 10px;
     background: var(--color-surface-950);
     padding-inline: 1rem;
@@ -231,7 +231,7 @@ button:not(:disabled), label:has(> input[type="checkbox"]:not(:disabled)) {
     font-size: 0.875rem;
     font-weight: 500;
     white-space: nowrap;
-    color: var(--color-surface-400);
+    color: var(--color-surface-300);
     transition: color 0.18s;
   }
   /* 觸控範圍包含外框的留白，整條 44px 都按得到。 */
@@ -262,7 +262,7 @@ button:not(:disabled), label:has(> input[type="checkbox"]:not(:disabled)) {
     color: var(--color-surface-50);
     outline: 2px solid transparent;
   }
-  .search > input::placeholder { color: var(--color-surface-400); }
+  .search > input::placeholder { color: var(--color-surface-300); }
   .search > input::-webkit-search-cancel-button { display: none; }
   @media (hover: hover) and (pointer: fine) {
     .search > input { height: 2.5rem; font-size: 0.875rem; }
@@ -634,7 +634,7 @@ button:not(:disabled), label:has(> input[type="checkbox"]:not(:disabled)) {
     font-variant-numeric: tabular-nums;
     /* 照片放大後會延伸到文字後面，底色讓數字一直看得清楚。 */
     border-radius: 999px;
-    background: rgb(10 9 8 / 0.6);
+    background: rgb(10 9 8 / 0.72);
     padding: 0.125rem 0.625rem;
     color: var(--color-surface-200);
     pointer-events: none;
@@ -648,21 +648,21 @@ button:not(:disabled), label:has(> input[type="checkbox"]:not(:disabled)) {
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: rgb(10 9 8 / 0.5);
+    /* 照片可能是全白的，底色要夠深，箭頭才看得到。 */
+    background: rgb(10 9 8 / 0.65);
     color: var(--color-surface-100);
-    transition: background-color 0.18s, opacity 0.18s, transform 0.18s var(--ease-soft);
+    transition: background-color 0.18s, transform 0.18s var(--ease-soft);
   }
   .lightbox-arrow[data-end] { background: none !important; }
   .lightbox-arrow:active { transform: scale(0.92); }
-  .lightbox-arrow:hover { background: rgb(255 255 255 / 0.12); }
+  .lightbox-arrow:hover { background: rgb(76 72 67 / 0.9); }
   .lightbox-prev { left: max(0.75rem, env(safe-area-inset-left, 0px)); }
   .lightbox-next { right: max(0.75rem, env(safe-area-inset-right, 0px)); }
 
   @media (min-width: 640px) {
     .lightbox-slide { padding: calc(env(safe-area-inset-top, 0px) + 3.75rem) 4.5rem 1.25rem; }
     .lightbox-counter { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 1rem); }
-    .lightbox-arrow { bottom: auto; top: calc(50% - 1.5rem); opacity: 0.75; }
-    .lightbox-arrow:hover, .lightbox-arrow:focus-visible { opacity: 1; }
+    .lightbox-arrow { bottom: auto; top: calc(50% - 1.5rem); }
   }
 
   .lightbox[data-closing] { pointer-events: none; }

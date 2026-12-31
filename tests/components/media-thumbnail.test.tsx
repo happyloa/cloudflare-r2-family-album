@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const BROKEN = '無法顯示縮圖，點一下查看檔案';
 const renderVideo = () => {
   render(<MediaThumbnail media={{ key: 'clip.webm', url: '/clip.webm', type: 'video' }} />);
   return screen.getByLabelText('clip.webm');
@@ -62,5 +63,21 @@ it('does not treat cancelled hover playback as a broken video', async () => {
   fireEvent.pointerLeave(video);
   await act(async () => { rejectPlayback(new DOMException('Playback cancelled', 'AbortError')); });
   expect(screen.getByLabelText('clip.webm')).toBe(video);
-  expect(screen.queryByText('無法顯示縮圖，點擊查看檔案')).toBeNull();
+  expect(screen.queryByText(BROKEN)).toBeNull();
+});
+
+it('retries a failed thumbnail only when asked to', () => {
+  const media = { key: 'photo.jpg', url: '/photo.jpg', type: 'image' as const };
+  const { rerender } = render(<MediaThumbnail media={media} retry={0} />);
+  fireEvent.error(screen.getByRole('img'));
+  expect(screen.getByText(BROKEN)).toBeTruthy();
+  rerender(<MediaThumbnail media={media} retry={0} />);
+  expect(screen.getByText(BROKEN)).toBeTruthy();
+  rerender(<MediaThumbnail media={media} retry={1} />);
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/photo.jpg');
+});
+
+it('replaces a video that cannot be decoded with a message', () => {
+  fireEvent.error(renderVideo());
+  expect(screen.getByText(BROKEN)).toBeTruthy();
 });

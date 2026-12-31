@@ -27,12 +27,24 @@ it('starts a newly opened folder from its first page while an earlier folder is 
   vi.stubGlobal('fetch', fetchMock);
   render(modal());
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '根目錄' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部相簿' })); });
   expect(await screen.findByRole('button', { name: '2021，進入資料夾' })).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(query(fetchMock.mock.calls[2]).get('prefix')).toBe('');
   expect(query(fetchMock.mock.calls[2]).has('cursor')).toBe(false);
   expect(screen.queryByRole('button', { name: '第一頁，進入資料夾' })).toBeNull();
+});
+
+it('only accepts a destination that would move something', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => page([])));
+  render(modal());
+  const move = screen.getByRole('button', { name: '移動到這裡' }) as HTMLButtonElement;
+  expect(await screen.findByText(/項目已經在這個資料夾/)).toBeTruthy();
+  await screen.findByText('此資料夾沒有子資料夾');
+  expect(move.disabled).toBe(true);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部相簿' })); });
+  await waitFor(() => expect(move.disabled).toBe(false));
+  expect(screen.queryByText(/項目已經在這個資料夾/)).toBeNull();
 });
 
 it('does not reuse the cursor of an interrupted listing when it is opened again', async () => {

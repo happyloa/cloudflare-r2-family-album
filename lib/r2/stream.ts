@@ -8,7 +8,6 @@ export async function streamMedia(request: Request, key: string, trash = false) 
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'none'; sandbox",
     'Accept-Ranges': 'bytes',
   });
   const fail = (status: number) => new Response(null, { status, headers });

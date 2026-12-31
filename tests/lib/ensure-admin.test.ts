@@ -29,6 +29,12 @@ describe('admin password validation', () => {
     expect(await (await requireAdmin(request('wrong')))?.json()).toEqual({ error: 'Unauthorized', remainingAttempts: 4 });
   });
 
+  it('does not count requests without a password as guesses', async () => {
+    const { requireAdmin } = await import('@/lib/ensure-admin');
+    for (let attempt = 0; attempt < 6; attempt++) expect((await requireAdmin(request('')))?.status).toBe(401);
+    expect(await requireAdmin(request('test-password'))).toBeNull();
+  });
+
   it('counts every address of one IPv6 /64 as the same source', async () => {
     const { requireAdmin } = await import('@/lib/ensure-admin');
     for (const ip of ['2001:db8:0:7::1', '2001:db8:0:7::2', '2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd', '2001:DB8:0:7:1::']) {

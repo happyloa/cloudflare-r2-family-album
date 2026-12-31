@@ -5,7 +5,7 @@ import './globals.css';
 // 設定 Metadata，包含 SEO 與爬蟲設定
 export const metadata: Metadata = {
   title: '我們這一家',
-  description: '我們的家庭相簿，收藏每一趟旅程的回憶。',
+  description: '家裡的照片和影片。',
   robots: {
     // 請搜尋引擎不要索引；瀏覽仍為公開，robots 不是存取控制。
     index: false,

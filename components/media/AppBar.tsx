@@ -84,7 +84,7 @@ export function AppBar({ title, crumbs, titleRef, isAdmin, sessionExpiresAt, ref
               <ChevronLeftIcon />
               <span className={`max-w-[40vw] truncate pr-1 sm:hidden ${scrolled ? 'hidden' : ''}`}>{parent.label}</span>
             </button>
-            <ol className="hidden min-w-0 items-center text-sm text-surface-400 sm:flex">
+            <ol className="hidden min-w-0 items-center text-sm text-surface-300 sm:flex">
               {crumbs.map((crumb, index) => (
                 <li key={crumb.key} className="flex min-w-0 items-center">
                   <button type="button" onClick={() => onNavigate(crumb.key)} className="max-w-56 truncate rounded-md px-1.5 py-1.5 transition-colors hover:text-surface-50 pointer-coarse:min-h-11">{crumb.label}</button>

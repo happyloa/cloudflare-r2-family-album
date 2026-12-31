@@ -7,7 +7,7 @@ import {
   type UploadLimits,
 } from '@/lib/upload/constants';
 
-import { BUCKET_LIMIT_BYTES } from '@/lib/constants';
+import { BUCKET_LIMIT_BYTES, BUCKET_LIMIT_LABEL } from '@/lib/constants';
 import { MediaFile, MessageTone, UploadFailure } from '../types';
 import type { ConfirmFn } from './useDialogs';
 
@@ -96,7 +96,8 @@ export function useDropUpload({
       }
 
       const selected = dropped.filter((file) => isAllowedMediaMime(file.type));
-      const unsupported = dropped.length - selected.length;
+      const unsupported = dropped.filter((file) => !isAllowedMediaMime(file.type))
+        .map((file) => ({ name: file.name, error: '不支援這種格式' }));
       if (selected.length === 0) {
         pushMessage('僅接受 JPEG、PNG、WebP、GIF、AVIF、HEIC、MP4、WebM 或 MOV 檔案。', 'error');
         return;
@@ -120,6 +121,10 @@ export function useDropUpload({
           const limit = getSizeLimitByMime(file.type, limits);
           return typeof limit === 'number' && file.size <= limit;
         };
+        const describeOversized = ({ name, type }: File) => ({
+          name,
+          error: `超過單檔上限 ${type.startsWith('video/') ? limits.maxVideoSizeMB : limits.maxImageSizeMB} MB`,
+        });
         // 避免在瀏覽器一次解碼過多圖片。
         if (selected.length > limits.maxFileCount) {
           pushMessage(`檔案數量超過上限 ${limits.maxFileCount} 個，請分批上傳。`, 'error');
@@ -142,9 +147,11 @@ export function useDropUpload({
         const prepared = await prepareUploadFiles(selected);
 
         const within = prepared.filter(fitsSizeLimit);
-        const oversized = prepared.length - within.length;
+        // 沒有送出的檔案要列出名稱與原因，否則一次選很多張時不知道少了哪幾張。
+        const skipped = [...unsupported, ...prepared.filter((file) => !fitsSizeLimit(file)).map(describeOversized)];
         if (within.length === 0) {
-          pushMessage('檔案皆超過目前大小上限，請調整後再上傳。', 'error');
+          setUploadIssues(listIssues(skipped, true));
+          pushMessage(`檔案都超過單檔上限（照片 ${limits.maxImageSizeMB} MB、影片 ${limits.maxVideoSizeMB} MB），沒有上傳。`, 'error');
           return;
         }
 
@@ -159,7 +166,7 @@ export function useDropUpload({
         if (overLimit) {
           const ok = await confirm({
             title: '上傳後將超過容量上限',
-            message: '目前已使用容量加上這批檔案後將超過 10GB，確定仍要上傳嗎？',
+            message: `目前已使用容量加上這批檔案後將超過 ${BUCKET_LIMIT_LABEL}，確定仍要上傳嗎？`,
             confirmLabel: '仍要上傳',
             danger: true
           });
@@ -189,7 +196,8 @@ export function useDropUpload({
 
         // 伺服器只在整批拒收或全部寫入失敗時回錯誤狀態。
         if (!response.ok) {
-          setUploadIssues(listIssues(response.details, true));
+          // 沒有逐檔原因時（登入逾時、伺服器錯誤）整批要重送，只顯示錯誤訊息。
+          setUploadIssues(listIssues(response.details.length ? [...response.details, ...skipped] : [], true));
           pushMessage(describeUploadFailure(response), 'error');
           return;
         }
@@ -197,35 +205,24 @@ export function useDropUpload({
 
         await loadMedia(uploadPrefix, { silent: true });
         upsertLocalItems({ files: response.media, prefix: uploadPrefix });
-        // 容量統計可能比清單更新慢；觸發刷新即可，不讓上傳覆蓋層為此持續卡住。
+        // 容量統計可能比清單更新慢；觸發刷新即可，不讓上傳進度卡片為此持續卡住。
         void refreshUsage();
 
         // 部分檔案寫入失敗時仍是成功狀態，要以伺服器回傳的 media 計算成功數。
         const uploadedCount = response.media.length;
         const remainingCount = within.length - uploadedCount;
-        const skippedParts = [
-          oversized > 0 ? `略過 ${oversized} 個過大檔案` : '',
-          unsupported > 0 ? `略過 ${unsupported} 個不支援檔案` : ''
-        ].filter(Boolean);
-        const skippedSuffix = skippedParts.length > 0 ? `（${skippedParts.join('；')}）` : '';
+        setUploadIssues(listIssues([...response.failures, ...skipped], false));
 
         if (uploadedCount === 0) {
           pushMessage('伺服器的回應格式不符，已重新整理清單與容量，請確認檔案是否出現。', 'error');
           return;
         }
 
-        if (remainingCount > 0) {
-          setUploadIssues(listIssues(response.failures, false));
-          const failedNames = response.failures.slice(0, 2).map((failure) => failure.name).join('、');
-          const failedSuffix = failedNames ? `（${failedNames}${response.failures.length > 2 ? ' 等' : ''}）` : '';
-          pushMessage(
-            `已上傳 ${uploadedCount} 個檔案，另有 ${remainingCount} 個未完成${failedSuffix}；已重新整理清單與容量。${skippedSuffix}`,
-            'info'
-          );
-          return;
-        }
-
-        pushMessage(`已上傳 ${uploadedCount} 個檔案${skippedSuffix}`, 'success');
+        const missingCount = remainingCount + skipped.length;
+        pushMessage(
+          missingCount > 0 ? `已上傳 ${uploadedCount} 個檔案，另有 ${missingCount} 個沒有上傳` : `已上傳 ${uploadedCount} 個檔案`,
+          missingCount > 0 ? 'info' : 'success'
+        );
       } catch (error) {
         pushMessage(error instanceof UploadRequestError ? error.message : '上傳時發生錯誤，請稍後再試。', 'error');
       } finally {

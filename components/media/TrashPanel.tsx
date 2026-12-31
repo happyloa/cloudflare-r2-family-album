@@ -9,13 +9,15 @@ import { getMediaName } from '@/lib/media-name';
 import { getParentPath } from '@/lib/path';
 import { Dialog, Spinner } from './Dialog';
 import type { ConfirmFn } from './hooks/useDialogs';
+import type { PreviewState } from './hooks/useMediaPreview';
 import { usePresence } from './hooks/usePresence';
 import { CloseIcon, RefreshIcon, RestoreIcon, TrashIcon } from './icons';
 import { mergeItemsByKey } from './listing';
 import { MediaThumbnail } from './MediaThumbnail';
+import { ROOT_LABEL } from './constants';
 import { MediaPreviewModal } from './MediaPreviewModal';
 import { jsonRequest } from './request';
-import type { AuthorizedFetch } from './types';
+import type { AuthorizedFetch, MediaFile } from './types';
 
 type ListingResponse = { error?: string; files: TrashMedia[]; nextCursor: string | null; retentionDays: number };
 type ActionResponse = { error?: string; completedKeys: string[]; failures: { key: string; error: string }[] };
@@ -29,10 +31,14 @@ async function readTrashResponse<T extends { error?: string }>(response: Respons
   throw new TrashRequestError(typeof data?.error === 'string' && data.error ? data.error : fallback);
 }
 
-export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged, confirm }: {
+export function TrashPanel({ open, revision, authorizedFetch, preview, onPreview, onClosePreview, onClose, onChanged, confirm }: {
   open: boolean;
   revision: number;
   authorizedFetch: AuthorizedFetch;
+  /** 垃圾桶媒體的預覽，與相簿共用同一組狀態，返回鍵才會先關閉預覽。相簿的預覽開著時為 null。 */
+  preview: PreviewState | null;
+  onPreview: (media: MediaFile, trigger: HTMLElement) => void;
+  onClosePreview: () => void;
   onClose: () => void;
   /** 參數是有變動的原位置資料夾。 */
   onChanged: (prefixes: string[]) => void;
@@ -47,7 +53,6 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
   const [loadError, setLoadError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [now, setNow] = useState(Date.now());
-  const [preview, setPreview] = useState<{ media: TrashMedia; trigger: HTMLElement } | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const { shown, closing } = usePresence(open || null);
   const titleId = useId();
@@ -62,21 +67,21 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
     setLoadError('');
     try {
       const response = await authorizedFetch(`/api/trash${nextCursor ? `?cursor=${encodeURIComponent(nextCursor)}` : ''}`, { signal: request.signal });
-      const data = await readTrashResponse<ListingResponse>(response, value => Array.isArray(value.files), '無法載入垃圾桶');
+      const data = await readTrashResponse<ListingResponse>(response, value => Array.isArray(value.files), '無法載入垃圾桶，請重新整理後重試。');
       if (request.signal.aborted) return;
       setFiles(previous => mergeItemsByKey(nextCursor ? previous : [], data.files));
       setCursor(data.nextCursor ?? null);
       setRetentionDays(data.retentionDays);
       setNow(Date.now());
     } catch (error) {
-      if (!request.signal.aborted) setLoadError(error instanceof TrashRequestError ? error.message : '無法連線到伺服器');
+      if (!request.signal.aborted) setLoadError(error instanceof TrashRequestError ? error.message : '無法連線到伺服器，請重新整理後重試。');
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
   }, [authorizedFetch]);
 
   useEffect(() => {
-    if (!open) { requestRef.current?.abort(); setPreview(null); return; }
+    if (!open) return;
     void load();
     return () => requestRef.current?.abort();
   }, [open, revision, load]);
@@ -141,27 +146,28 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
         </div>
         <div className="-m-(--dialog-pad) min-h-[min(20rem,50dvh)] space-y-5 overflow-y-auto overscroll-contain p-(--dialog-pad)">
           {actionMessage ? <p role="status" className="rounded-[10px] bg-white/6 px-4 py-3 text-sm leading-6 break-words text-surface-100">{actionMessage}</p> : null}
-          {loadError ? <p role="alert" className="rounded-[10px] bg-[#e0645c]/12 px-4 py-3 text-sm leading-6 text-[#f6c4c0]">{loadError}，請重新整理後重試。</p> : null}
+          {loadError ? <p role="alert" className="rounded-[10px] bg-[#e0645c]/12 px-4 py-3 text-sm leading-6 text-[#f6c4c0]">{loadError}</p> : null}
           {loading && !files.length ? <p role="status" className="py-16 text-center text-sm text-surface-400">正在載入垃圾桶…</p> : !files.length && !loadError && !cursor ? (
             <p className="flex animate-fade-in flex-col items-center gap-3 py-16 text-center text-sm text-surface-400"><TrashIcon className="size-9 text-surface-500" />垃圾桶是空的</p>
           ) : null}
           <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
             {orderedFiles.map(file => {
               const name = getMediaName(file.originalKey);
+              const location = getParentPath(file.originalKey) || ROOT_LABEL;
               const remaining = Date.parse(file.expiresAt) - now;
               const days = Math.ceil(remaining / 86_400_000);
               return (
                 <article key={file.key} className="min-w-0 animate-fade-in">
                   <div className="tile rounded-md" data-selected={selected.has(file.key) || undefined}>
-                    <button type="button" data-media-key={file.key} onClick={event => setPreview({ media: file, trigger: event.currentTarget })} className="tile-open" aria-label={`預覽垃圾桶媒體 ${name}`}>
-                      <div className="thumb-frame h-full w-full overflow-hidden"><MediaThumbnail media={file} /></div>
+                    <button type="button" data-media-key={file.key} onClick={event => onPreview(file, event.currentTarget)} className="tile-open" aria-label={`預覽垃圾桶媒體 ${name}`}>
+                      <div className="h-full w-full overflow-hidden"><MediaThumbnail media={file} /></div>
                     </button>
                   </div>
                   <label className="mt-1.5 flex min-h-11 min-w-0 items-center gap-2.5 text-sm text-surface-100 has-[:disabled]:cursor-not-allowed">
                     <input type="checkbox" checked={selected.has(file.key)} disabled={working || (!selected.has(file.key) && selected.size >= MAX_BATCH_ITEMS)} onChange={event => setSelected(previous => { const next = new Set(previous); if (event.target.checked) next.add(file.key); else next.delete(file.key); return next; })} aria-label={`選取垃圾桶媒體 ${name}`} className="size-[1.125rem] shrink-0 accent-primary-300" />
-                    <span className="truncate" title={file.originalKey}>{name}</span>
+                    <span className="truncate" title={name}>{name}</span>
                   </label>
-                  <p className="line-clamp-2 text-xs leading-5 break-all text-surface-400" title={file.originalKey}>原位置：{file.originalKey}</p>
+                  <p className="line-clamp-2 text-xs leading-5 break-all text-surface-400" title={location}>原位置：{location}</p>
                   <p className={`text-xs leading-5 tabular-nums ${days <= 3 ? 'text-[#f1a7a2]' : 'text-surface-300'}`} title={`移入：${date(file.trashedAt)}\n到期：${date(file.expiresAt)}`}>
                     {remaining <= 0 ? '已到期，等待清理' : days <= 1 ? `到期：${date(file.expiresAt)}` : `還有 ${days} 天到期`}
                   </p>
@@ -173,7 +179,7 @@ export function TrashPanel({ open, revision, authorizedFetch, onClose, onChanged
           {files.length ? <p className="text-center text-xs leading-5 text-surface-400">{cursor ? `已載入 ${files.length} 個媒體，較晚移入的還沒載入，請按「載入更多垃圾桶媒體」。` : `共 ${files.length} 個媒體。`}同名項目不會被覆寫；到期後無法還原。</p> : null}
         </div>
       </Dialog>
-      <MediaPreviewModal zIndex={80} media={preview?.media ?? null} allFiles={orderedFiles} onClose={() => setPreview(null)} triggerElement={preview?.trigger ?? null} />
+      <MediaPreviewModal zIndex={80} media={preview?.media ?? null} allFiles={orderedFiles} onClose={onClosePreview} triggerElement={preview?.trigger ?? null} instantClose={preview?.instant} />
     </>,
     document.body
   );

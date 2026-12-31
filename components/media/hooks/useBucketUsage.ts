@@ -13,9 +13,12 @@ export function useBucketUsage(enabled: boolean, authorizedFetch: AuthorizedFetc
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const requestVersionRef = useRef(0);
+  // 上傳前才登入時，上傳流程手上的 refresh 是登入前拿到的，所以執行當下才看有沒有登入。
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabledRef.current) return;
     const version = ++requestVersionRef.current;
 
     setLoading(true);
@@ -35,7 +38,7 @@ export function useBucketUsage(enabled: boolean, authorizedFetch: AuthorizedFetc
     } finally {
       if (version === requestVersionRef.current) setLoading(false);
     }
-  }, [authorizedFetch, enabled]);
+  }, [authorizedFetch]);
 
   useEffect(() => {
     if (!enabled) {

@@ -20,9 +20,7 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
     const dispatch = async (): Promise<Response> => handler.fetch(request, this.env, this.ctx);
     const execute = () => withUsage(storage, dispatch);
     const read = () => albumContext.run({ storage, delta: 0 }, dispatch);
-    if (new URL(request.url).pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') === '/api/media/usage') {
-      return this.run(execute);
-    }
+    if (routePath(request) === '/api/media/usage') return this.run(execute);
     if (!isWriteRequest(request)) return read();
     // Every other write joins the queue synchronously, in arrival order.
     if (!mayBePasswordCheck(request)) return this.run(execute);
@@ -37,6 +35,13 @@ export class AlbumMutations extends DurableObject<CloudflareEnv> {
   }
 }
 
+// The router decodes the path and merges repeated slashes, so compare it the way it will be routed.
+function routePath(request: Request): string {
+  let { pathname } = new URL(request.url);
+  try { pathname = decodeURIComponent(pathname); } catch { /* The router answers 400 to a malformed path. */ }
+  return pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '');
+}
+
 function isWriteRequest(request: Request): boolean {
   return !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
 }
@@ -44,7 +49,7 @@ function isWriteRequest(request: Request): boolean {
 // The admin password check writes nothing. Letting it skip the write queue keeps a slow upload
 // from holding it past the client's 10 second timeout.
 function mayBePasswordCheck(request: Request): boolean {
-  if (request.method !== 'POST' || new URL(request.url).pathname.replace(/[/]$/, '') !== '/api/media') return false;
+  if (request.method !== 'POST' || routePath(request) !== '/api/media') return false;
   const length = Number(request.headers.get('content-length'));
   return length > 0 && length <= 256;
 }
@@ -60,10 +65,7 @@ async function isPasswordCheck(request: Request): Promise<boolean> {
 
 export function needsMutationCoordinator(request: Request): boolean {
   if (isWriteRequest(request)) return true;
-  // The router decodes the path and merges repeated slashes, so compare it the way it will be routed.
-  let pathname = new URL(request.url).pathname;
-  try { pathname = decodeURIComponent(pathname); } catch { /* The router answers 400 to a malformed path. */ }
-  pathname = pathname.replace(/\/{2,}/g, '/');
+  const path = routePath(request);
   // Every API read except public browsing is authenticated. Keep auth state and the usage cache with writes.
-  return pathname.startsWith('/api/') && !/^\/api\/media\/?$/.test(pathname);
+  return path.startsWith('/api/') && path !== '/api/media';
 }

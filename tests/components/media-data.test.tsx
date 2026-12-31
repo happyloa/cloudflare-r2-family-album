@@ -52,6 +52,17 @@ describe('media listing reconciliation', () => {
     await waitFor(() => expect(result.current.files.map(file => file.key)).toEqual(['newer.jpg']));
   });
 
+  it('shows the error when a reconcile replaces an unfinished first load and fails', async () => {
+    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise<Response>(() => {})).mockRejectedValueOnce(new TypeError('offline'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pushMessage = vi.fn();
+    const { result } = renderHook(() => useMediaData({ pushMessage }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    await act(() => result.current.loadMedia(undefined, { silent: true }));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.loadError).toBeTruthy();
+  });
+
   it('starts from a fresh listing once the remembered ones are forgotten', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(listing('first.jpg')).mockResolvedValueOnce(listing('trip/photo.jpg', null, 'trip'));
     vi.stubGlobal('fetch', fetchMock);

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { MAX_BATCH_ITEMS } from '@/lib/constants';
+
 /**
  * 選取項目的複合識別碼：用 d::/f:: 前綴區分資料夾與檔案，避免 key 字串碰撞。
  */
@@ -52,8 +54,9 @@ export function useSelection(orderedIds: SelectionId[]) {
     anchorRef.current = id;
   }, []);
 
+  // 移動與刪除一次最多處理這麼多項，選再多也送不出去。
   const selectAll = useCallback(() => {
-    setSelected(new Set(orderedIds));
+    setSelected(new Set(orderedIds.slice(0, MAX_BATCH_ITEMS)));
   }, [orderedIds]);
 
   // 處理點擊事件（含修飾鍵）

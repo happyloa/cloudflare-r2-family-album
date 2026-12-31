@@ -2,7 +2,13 @@ import { streamMedia } from '@/lib/r2/stream';
 import { startSession, endSession } from '@/lib/admin-session';
 import { NextRequest, NextResponse } from "next/server";
 
-import { MAX_BATCH_ITEMS, MAX_FILE_NAME_LENGTH, MAX_FOLDER_DEPTH, MAX_FOLDER_NAME_LENGTH } from "@/lib/constants";
+import {
+  MAX_FILE_NAME_LENGTH,
+  MAX_FOLDER_DEPTH,
+  MAX_FOLDER_NAME_LENGTH,
+  MAX_MOVE_ITEMS_PER_REQUEST,
+  MAX_TRASH_ITEMS_PER_REQUEST,
+} from "@/lib/constants";
 import { errorResponse, isValidCursor, readJsonObject } from "@/lib/api";
 import { requireAdmin } from "@/lib/ensure-admin";
 import { getDepth, hasPeriodOnlyPathSegment, isPeriodOnlyPathSegment, sanitizeName } from "@/lib/path";
@@ -33,8 +39,8 @@ function parseOptionalBoolean(value: unknown): boolean | null {
 }
 
 // 解析並驗證批次操作的項目陣列
-function parseBatchItems(value: unknown): BatchItem[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_BATCH_ITEMS) return null;
+function parseBatchItems(value: unknown, maxItems: number): BatchItem[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxItems) return null;
   const items: BatchItem[] = [];
   for (const raw of value) {
     if (!raw || typeof raw !== "object") return null;
@@ -169,6 +175,7 @@ export async function POST(request: NextRequest) {
  * PATCH: 處理重新命名與移動
  */
 export async function PATCH(request: NextRequest) {
+  const completedKeys: string[] = [];
   try {
     const authError = await requireAdmin(request);
     if (authError) return authError;
@@ -178,8 +185,8 @@ export async function PATCH(request: NextRequest) {
 
     // 批次移動：將多個項目移動到同一個目標路徑
     if (body.action === "batch-move") {
-      const items = parseBatchItems(body.items);
-      if (!items) return badRequest(`請選擇 1 到 ${MAX_BATCH_ITEMS} 個有效項目。`);
+      const items = parseBatchItems(body.items, MAX_MOVE_ITEMS_PER_REQUEST);
+      if (!items) return badRequest(`請選擇 1 到 ${MAX_MOVE_ITEMS_PER_REQUEST} 個有效項目。`);
       if (!("targetPrefix" in body)) return badRequest("缺少目標路徑");
       const targetPrefix = parseOptionalString(body.targetPrefix);
       if (targetPrefix === null) return invalidRequestBody();
@@ -188,7 +195,7 @@ export async function PATCH(request: NextRequest) {
       const moveError = validateMoveTarget(targetPrefix, hasFolder);
       if (moveError) return badRequest(moveError);
 
-      await batchMove(items, targetPrefix);
+      await batchMove(items, targetPrefix, key => completedKeys.push(key));
       return NextResponse.json({ ok: true });
     }
 
@@ -231,7 +238,9 @@ export async function PATCH(request: NextRequest) {
     const media = await moveFile(body.key, targetPrefix);
     return NextResponse.json({ media });
   } catch (error) {
-    return errorResponse(error, "Failed to update item", "操作失敗，請重新整理清單後確認結果。");
+    // 批次移動做到一半才失敗時，前面的項目已經搬走，讓畫面知道是哪些。
+    const details = completedKeys.length ? { completedKeys } : undefined;
+    return errorResponse(error, "Failed to update item", "操作失敗，請重新整理清單後確認結果。", { details });
   }
 }
 
@@ -249,8 +258,8 @@ export async function DELETE(request: NextRequest) {
     if (body.action !== "batch-delete") return badRequest("未知的請求");
 
     // 批次刪除：一次刪除多個檔案與資料夾
-    const items = parseBatchItems(body.items);
-    if (!items) return badRequest(`請選擇 1 到 ${MAX_BATCH_ITEMS} 個有效項目。`);
+    const items = parseBatchItems(body.items, MAX_TRASH_ITEMS_PER_REQUEST);
+    if (!items) return badRequest(`請選擇 1 到 ${MAX_TRASH_ITEMS_PER_REQUEST} 個有效項目。`);
 
     await batchDelete(items);
     return NextResponse.json({});

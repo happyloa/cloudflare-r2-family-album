@@ -10,13 +10,16 @@ type DialogOptions = {
 // 多個對話框重疊時，只有最上層處理鍵盤，全部關閉後才解鎖頁面捲動。
 const dialogStack: symbol[] = [];
 
+export const hasOpenDialog = () => dialogStack.length > 0;
+
 const FOCUSABLE_SELECTOR =
   'button, [href], input, select, textarea, video[controls], [tabindex]:not([tabindex="-1"])';
 
 function getFocusableElements(container: HTMLElement | null) {
   if (!container) return [];
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => !element.hasAttribute('disabled') && !element.closest('[inert], [aria-hidden="true"]')
+    (element) => !element.hasAttribute('disabled') && !element.closest('[inert], [aria-hidden="true"]') &&
+      (element.checkVisibility?.() ?? true)
   );
 }
 

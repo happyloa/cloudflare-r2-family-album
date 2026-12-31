@@ -23,29 +23,25 @@ describe('admin authentication', () => {
   it('explains why a password with characters outside Latin-1 cannot be sent', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const pushMessage = vi.fn();
-    const { result } = renderHook(() => useAdminAuth({ pushMessage, openPassword: vi.fn() }));
-    await act(async () => { expect(await result.current.validateAndApplyToken('家人123')).toBe(false); });
+    const { result } = renderHook(() => useAdminAuth({ pushMessage: vi.fn(), openPassword: vi.fn() }));
+    await act(async () => { expect(await result.current.validateAndApplyToken('家人123')).toContain('半形'); });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(pushMessage).toHaveBeenLastCalledWith(expect.stringContaining('半形'), 'error');
   });
 
   it('reports a server failure without blaming the password', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })));
-    const pushMessage = vi.fn();
-    const { result } = renderHook(() => useAdminAuth({ pushMessage, openPassword: vi.fn() }));
-    await act(async () => { expect(await result.current.validateAndApplyToken('password')).toBe(false); });
-    expect(pushMessage.mock.calls.at(-1)?.[0]).toMatch(/服務|伺服器/);
+    const { result } = renderHook(() => useAdminAuth({ pushMessage: vi.fn(), openPassword: vi.fn() }));
+    await act(async () => { expect(await result.current.validateAndApplyToken('password')).toMatch(/服務|伺服器/); });
   });
 
   it('cannot revive a session when logout happens during validation', async () => {
     let resolve!: (response: Response) => void;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(done => { resolve = done; })));
     const { result } = renderHook(() => useAdminAuth({ pushMessage: vi.fn(), openPassword: vi.fn() }));
-    let pending!: Promise<boolean>;
+    let pending!: Promise<string | null>;
     act(() => { pending = result.current.validateAndApplyToken('password'); });
     act(() => result.current.clearAdminSession());
-    await act(async () => { resolve(new Response('{}')); expect(await pending).toBe(false); });
+    await act(async () => { resolve(Response.json({ token: 'session.late' })); expect(await pending).not.toBeNull(); });
     expect(result.current.isAdmin).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getMediaName } from '@/lib/media-name';
 import { FilmIcon, ImageIcon, PlayIcon } from './icons';
+import { prefersReducedMotion } from './motion';
 import { MediaFile } from './types';
 
 // 這次造訪已經看過的圖片。返回資料夾或切換篩選時縮圖會重新掛載，看過的就不必再淡入一次。
@@ -27,14 +28,14 @@ function BrokenThumbnail({ type }: { type: MediaFile['type'] }) {
   );
 }
 
-function VideoPreview({ src, alt, onReady, onDuration }: {
+function VideoPreview({ src, alt, onReady, onFail, onDuration }: {
   src: string;
   alt: string;
   onReady: () => void;
+  onFail: () => void;
   onDuration: (seconds: number) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [canPreview, setCanPreview] = useState(true);
   const [shouldLoad, setShouldLoad] = useState(false);
   const [wantsPlayback, setWantsPlayback] = useState(false);
 
@@ -70,18 +71,16 @@ function VideoPreview({ src, alt, onReady, onDuration }: {
     let cancelled = false;
     void video.play().catch(() => {
       // Leaving a card can cancel play() before it resolves; that is not a format error.
-      if (!cancelled) { setCanPreview(false); onReady(); }
+      if (!cancelled) onFail();
     });
     return () => { cancelled = true; video.pause(); };
-  }, [shouldLoad, wantsPlayback, onReady]);
+  }, [shouldLoad, wantsPlayback, onFail]);
 
   const startPreview = () => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (prefersReducedMotion()) return;
     setShouldLoad(true);
     setWantsPlayback(true);
   };
-
-  if (!canPreview) return <BrokenThumbnail type="video" />;
 
   return (
     <video
@@ -106,21 +105,29 @@ function VideoPreview({ src, alt, onReady, onDuration }: {
       }}
       onLoadedData={onReady}
       onSeeked={onReady}
-      onError={() => { setCanPreview(false); onReady(); }}
+      onError={onFail}
     />
   );
 }
 
 /** 照片或影片的縮圖，填滿外層決定的框。 */
-export function MediaThumbnail({ media, large = false, onImageLoad }: {
+export function MediaThumbnail({ media, large = false, retry = 0, onImageLoad }: {
   media: MediaFile;
   /** 放大的那一格直接用原圖，480px 的縮圖放大會糊。 */
   large?: boolean;
+  /** 數字改變時，重新嘗試載入先前失敗的縮圖。 */
+  retry?: number;
   onImageLoad?: (image: HTMLImageElement) => void;
 }) {
   const [readyUrl, setReadyUrl] = useState('');
   const [brokenThumb, setBrokenThumb] = useState('');
   const [failedUrl, setFailedUrl] = useState('');
+  const [lastRetry, setLastRetry] = useState(retry);
+  if (lastRetry !== retry) {
+    setLastRetry(retry);
+    setBrokenThumb('');
+    setFailedUrl('');
+  }
   const [duration, setDuration] = useState<number | null>(null);
   const thumb = !large && media.thumbnailUrl !== brokenThumb ? media.thumbnailUrl : undefined;
   const source = thumb || media.url;
@@ -128,6 +135,7 @@ export function MediaThumbnail({ media, large = false, onImageLoad }: {
   const [seenOnMount] = useState(() => seenUrls.has(source));
   const isReady = readyUrl === media.url;
   const handleReady = useCallback(() => setReadyUrl(media.url), [media.url]);
+  const handleFail = useCallback(() => setFailedUrl(media.url), [media.url]);
 
   if (failedUrl === media.url) return <BrokenThumbnail type={media.type} />;
 
@@ -144,14 +152,14 @@ export function MediaThumbnail({ media, large = false, onImageLoad }: {
         data-pending={shown ? undefined : ''}
         data-develop={isReady && !seenOnMount ? '' : undefined}
         onLoad={(event) => { seenUrls.add(source); handleReady(); onImageLoad?.(event.currentTarget); }}
-        onError={() => { if (thumb) setBrokenThumb(thumb); else setFailedUrl(media.url); }}
+        onError={() => { if (thumb) setBrokenThumb(thumb); else handleFail(); }}
       />
     );
   }
 
   return (
     <div className="relative h-full w-full">
-      <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} onDuration={setDuration} />
+      <VideoPreview key={media.url} src={media.url} alt={getMediaName(media.key)} onReady={handleReady} onFail={handleFail} onDuration={setDuration} />
       {/* 還沒解出畫面前是一張有播放圖示的底，不會是空白的灰格。 */}
       <div className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-surface-900 text-surface-500 transition-opacity duration-300 ${isReady ? 'opacity-0' : 'opacity-100'}`} aria-hidden>
         <PlayIcon className="size-8" />
