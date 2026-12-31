@@ -11,8 +11,8 @@ import { AppBar } from './media/AppBar';
 import { BackToTop } from './media/BackToTop';
 import { ConfirmDialog } from './media/ConfirmDialog';
 import { ContextMenu, ContextMenuItem } from './media/ContextMenu';
-import { MAX_ADMIN_TOKEN_LENGTH } from './media/constants';
-import { MAX_FOLDER_DEPTH } from '@/lib/constants';
+import { MAX_ADMIN_TOKEN_LENGTH, ROOT_LABEL } from './media/constants';
+import { MAX_BATCH_ITEMS, MAX_FOLDER_DEPTH } from '@/lib/constants';
 import { Spinner } from './media/Dialog';
 import { DropStrip } from './media/DropStrip';
 import { EmptyState } from './media/EmptyState';
@@ -20,6 +20,7 @@ import { forgetFolderCovers } from './media/folderCovers';
 import { FolderGrid, groupFoldersByYear } from './media/FolderGrid';
 import { useAdminAuth } from './media/hooks/useAdminAuth';
 import { useBucketUsage } from './media/hooks/useBucketUsage';
+import { useCollapsedGroups } from './media/hooks/useCollapsedGroups';
 import { useContextMenu } from './media/hooks/useContextMenu';
 import { useDensity } from './media/hooks/useDensity';
 import { useDialogs } from './media/hooks/useDialogs';
@@ -45,10 +46,10 @@ import { TrashPanel } from './media/TrashPanel';
 import { DropHint, UploadCard } from './media/UploadOverlays';
 import { isHeic } from '@/lib/media-name';
 import { getBaseName, getDepth, getParentPath, getPathTrail } from '@/lib/path';
+import { isReservedPath } from '@/lib/trash-policy';
 import { MediaFile, MediaTarget } from './media/types';
 
 const ALBUM_NAME = '我們這一家';
-const ROOT_LABEL = '全部相簿';
 
 /** 光暈固定取最新的一張照片，切換排序或篩選時顏色不會跟著跳。 */
 function newestImage(files: MediaFile[]) {
@@ -65,7 +66,7 @@ function newestImage(files: MediaFile[]) {
  * 訪客看到的是頂部列、標題與照片；管理動作集中在底部的 AdminDock。
  */
 export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
-  const { message, messageTone, pushMessage } = useMessage();
+  const { message, pushMessage } = useMessage();
   const { passwordReq, confirmReq, openPassword, confirm, closePassword, closeConfirm } = useDialogs();
 
   const {
@@ -95,7 +96,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     searchEnabled
   } = useMediaData({ pushMessage, initialPrefix });
 
-
   const [compact, setCompact] = useDensity();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const mediaRef = useRef<HTMLDivElement>(null);
@@ -111,7 +111,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   const usage = useBucketUsage(isAdmin, authorizedFetch);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashRevision, setTrashRevision] = useState(0);
-  const refreshTrash = (prefixes: string[]) => { setTrashRevision(value => value + 1); handleContentChanged(prefixes); void loadMedia(currentPrefix, { silent: true }); void usage.refresh(); };
+  const refreshTrash = (prefixes: string[]) => { setTrashRevision(value => value + 1); handleContentChanged(prefixes); void loadMedia(undefined, { silent: true }); void usage.refresh(); };
   useEffect(() => { if (!isAdmin) setTrashOpen(false); }, [isAdmin]);
 
   const {
@@ -131,29 +131,36 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     removeLocalItems,
     upsertLocalItems,
     currentPrefix,
+    files,
+    folders,
     onTrashChanged: () => setTrashRevision(value => value + 1),
     onContentChanged: handleContentChanged,
   });
 
-  const { draggingKey, handleItemDragStart, handleItemDragEnd, moveDraggedItemTo } = useMediaDragDrop({
+  const { draggingItems, handleItemDragStart, handleItemDragEnd, moveDraggedItemsTo } = useMediaDragDrop({
     isAdmin,
-    requestAdminToken,
     pushMessage,
     handleMove
   });
+  const isDragging = isAdmin && draggingItems.length > 0;
 
   // 選取項目順序：資料夾在前、檔案在後（供範圍選取）。
-  // 根目錄的資料夾依年份分組顯示，這裡用同樣的順序，範圍選取才不會選到畫面上不相鄰的項目。
+  // 根目錄的資料夾依年份分組顯示，這裡用同樣的順序，範圍選取才不會選到畫面上不相鄰的項目；
+  // 收合的年份看不到內容，也不能被選取。
   const oldestFirst = sortKey === 'date' && sortDir === 'asc';
+  const hasSearchQuery = Boolean(searchQuery.trim());
+  const [collapsedGroups, setCollapsedGroups] = useCollapsedGroups();
   const orderedIds = useMemo(() => {
     const visibleFolders = currentPrefix === ''
-      ? groupFoldersByYear(filteredFolders, oldestFirst).flatMap(([, group]) => group)
+      ? groupFoldersByYear(filteredFolders, oldestFirst)
+        .filter(([year]) => hasSearchQuery || !collapsedGroups[year])
+        .flatMap(([, group]) => group)
       : filteredFolders;
     return [
       ...visibleFolders.map((folder) => makeSelectionId(folder.key, true)),
       ...filteredFiles.map((file) => makeSelectionId(file.key, false))
     ];
-  }, [currentPrefix, filteredFolders, filteredFiles, oldestFirst]);
+  }, [currentPrefix, filteredFolders, filteredFiles, oldestFirst, hasSearchQuery, collapsedGroups]);
   const selection = useSelection(orderedIds);
   const { menu, openMenu, closeMenu } = useContextMenu();
 
@@ -172,6 +179,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   });
 
   const { preview, openPreview, closePreview } = useMediaPreview();
+  const previewInTrash = preview.media !== null && isReservedPath(preview.media.key);
+  // 使用者按過幾次重新整理；載入失敗的縮圖只在這時重試。
+  const [retry, setRetry] = useState(0);
   const [moveItems, setMoveItems] = useState<MediaTarget[] | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -187,6 +197,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     setRenameTarget(null);
     setMoveItems(null);
     selection.clear();
+    if (previewInTrash) closePreview();
   }, [isAdmin]);
 
   const depth = Math.min(getDepth(currentPrefix), MAX_FOLDER_DEPTH);
@@ -195,6 +206,18 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     ? [{ label: ROOT_LABEL, key: '' }, ...getPathTrail(currentPrefix).slice(0, -1).map((crumb) => ({ key: crumb.key, label: parseFolderName(crumb.label).title }))]
     : []), [currentPrefix]);
   const heading = currentPrefix ? parseFolderName(getBaseName(currentPrefix)) : { title: ALBUM_NAME, date: null };
+
+  useEffect(() => {
+    document.title = currentPrefix ? `${heading.title} - ${ALBUM_NAME}` : ALBUM_NAME;
+  }, [currentPrefix, heading.title]);
+
+  // 換資料夾後，剛才按的卡片或麵包屑已經不在畫面上；焦點交給標題，鍵盤與螢幕閱讀器才會從新的內容開始。
+  const focusedPrefixRef = useRef(currentPrefix);
+  useEffect(() => {
+    if (focusedPrefixRef.current === currentPrefix) return;
+    focusedPrefixRef.current = currentPrefix;
+    if (document.activeElement === document.body) headingRef.current?.focus({ preventScroll: true });
+  }, [currentPrefix]);
 
   // 頁首光暈：圖片載入後取樣，換資料夾就重來。根目錄的照片彼此無關，不加光暈。
   const [ambient, setAmbient] = useState<{ prefix: string; image: string | null }>({ prefix: '', image: null });
@@ -219,6 +242,10 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
   // 開啟移動目的地選擇器（單一或批次共用）
   const openMove = async (items: MediaTarget[]) => {
+    if (items.length > MAX_BATCH_ITEMS) {
+      pushMessage(`每批最多移動 ${MAX_BATCH_ITEMS} 個項目，請分批操作。`, 'error');
+      return;
+    }
     if (items.length && await requestAdminToken('請輸入管理密碼以移動項目')) setMoveItems(items);
   };
 
@@ -242,9 +269,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
     if (file) openPreview(file, null);
   };
 
-  const contextItems: ContextMenuItem[] = useMemo(() => {
-    const target = menu.target;
-    if (!target) return [];
+  const buildContextItems = (target: MediaTarget): ContextMenuItem[] => {
     const targetId = makeSelectionId(target.key, target.isFolder);
     const useBatch = selection.selectionMode && selection.isSelected(targetId) && selection.selectedCount > 1;
 
@@ -268,7 +293,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
       { type: 'separator' },
       { label: '刪除', icon: <TrashIcon />, danger: true, onSelect: () => void handleDelete([{ key: target.key, isFolder: target.isFolder }]) }
     ];
-  }, [menu.target, selection.selectionMode, selection.selectedCount, files]);
+  };
 
   // ── 鍵盤快捷鍵：Ctrl/Cmd+A 全選、Esc 清除、Delete 刪除所選 ──
   const anyModalOpen =
@@ -308,7 +333,6 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   }, [anyModalOpen, isAdmin, selection, filteredFolders.length, filteredFiles.length, handleDelete]);
 
   const hasItems = files.length > 0 || folders.length > 0;
-  const hasSearchQuery = Boolean(searchQuery.trim());
   const hasSearchResults = filteredFiles.length > 0 || filteredFolders.length > 0;
   const videoCount = files.filter((file) => file.type === 'video').length;
   const photoCount = files.length - videoCount;
@@ -334,7 +358,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   };
   const startDrag = (item: MediaTarget, event: DragEvent<HTMLElement>) => {
     internalDragRef.current = true;
-    handleItemDragStart(item, event);
+    // 拖的是已選取的項目時，整批一起移動。
+    const selected = selection.isSelected(makeSelectionId(item.key, item.isFolder));
+    handleItemDragStart(selected ? selection.selectedItems : [item], event);
   };
   const endDrag = () => {
     internalDragRef.current = false;
@@ -342,7 +368,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
   };
   const dropInto = (targetPrefix: string) => {
     internalDragRef.current = false;
-    void moveDraggedItemTo(targetPrefix);
+    void moveDraggedItemsTo(targetPrefix);
   };
   const pickUpload = () => uploadInputRef.current?.click();
 
@@ -356,14 +382,14 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         sessionExpiresAt={expiresAt}
         refreshing={loading}
         onNavigate={setCurrentPrefix}
-        onRefresh={() => void loadMedia(currentPrefix)}
+        onRefresh={() => { setRetry((value) => value + 1); void loadMedia(currentPrefix); }}
         onEnableAdmin={() => void requestAdminToken('請輸入管理密碼以啟用管理模式')}
       />
 
       {isAdmin ? (
         <AdminDock
           selectedCount={selection.selectedCount}
-          canSelectAll={selection.selectedCount < orderedIds.length}
+          selectableCount={orderedIds.length}
           usage={usage}
           uploading={uploadStatus !== null}
           canCreateFolder={depth < MAX_FOLDER_DEPTH}
@@ -393,10 +419,10 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         }}
       />
 
-      {isAdmin && draggingKey !== null ? (
+      {isDragging ? (
         <DropStrip
           parentLabel={crumbs.at(-1)?.label ?? null}
-          folders={filteredFolders.filter((folder) => folder.key !== draggingKey)}
+          folders={filteredFolders.filter((folder) => !draggingItems.some((item) => item.key === folder.key))}
           onDrop={(key) => dropInto(key ?? getParentPath(currentPrefix))}
         />
       ) : null}
@@ -476,7 +502,9 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                 isRootLevel={currentPrefix === ''}
                 searching={hasSearchQuery}
                 oldestFirst={oldestFirst}
-                isDragging={isAdmin && draggingKey !== null}
+                collapsedGroups={collapsedGroups}
+                onCollapsedGroupsChange={setCollapsedGroups}
+                isDragging={isDragging}
                 onDropItem={dropInto}
                 onItemDragStart={(folderKey, event) => startDrag({ key: folderKey, isFolder: true }, event)}
                 onItemDragEnd={endDrag}
@@ -497,6 +525,7 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
                     compact={compact}
                     controls={folders.length ? mediaFilters : undefined}
                     searchQuery={searchQuery}
+                    retry={retry}
                     isAdmin={isAdmin}
                     isSelected={selection.isSelected}
                     selectionMode={selection.selectionMode}
@@ -526,12 +555,22 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
 
       <BackToTop raised={isAdmin} headingRef={headingRef} />
 
-      <TrashPanel open={trashOpen && isAdmin} revision={trashRevision} authorizedFetch={authorizedFetch} onClose={() => setTrashOpen(false)} onChanged={refreshTrash} confirm={confirm} />
+      <TrashPanel
+        open={trashOpen && isAdmin}
+        revision={trashRevision}
+        authorizedFetch={authorizedFetch}
+        preview={previewInTrash || !preview.media ? preview : null}
+        onPreview={openPreview}
+        onClosePreview={closePreview}
+        onClose={() => setTrashOpen(false)}
+        onChanged={refreshTrash}
+        confirm={confirm}
+      />
 
       <RenameModal target={renameTarget} onCancel={() => setRenameTarget(null)} onConfirm={handleRename} />
 
       <MediaPreviewModal
-        media={preview.media}
+        media={previewInTrash ? null : preview.media}
         allFiles={filteredFiles}
         onClose={closePreview}
         triggerElement={preview.trigger}
@@ -555,14 +594,14 @@ export function MediaGrid({ initialPrefix = '' }: { initialPrefix?: string }) {
         }}
       />
 
-      <ContextMenu open={menu.open} x={menu.x} y={menu.y} items={contextItems} onClose={closeMenu} />
+      <ContextMenu open={menu.open} x={menu.x} y={menu.y} items={menu.target ? buildContextItems(menu.target) : []} onClose={closeMenu} />
 
       <UploadCard status={uploadStatus} issues={uploadIssues} onDismiss={dismissUploadIssues} />
-      <DropHint active={dropActive && isAdmin} targetLabel={heading.title === ALBUM_NAME ? '根目錄' : heading.title} />
+      <DropHint active={dropActive && isAdmin} targetLabel={currentPrefix ? heading.title : ROOT_LABEL} />
 
       <PasswordPromptModal request={passwordReq} maxLength={MAX_ADMIN_TOKEN_LENGTH} onClose={closePassword} />
       <ConfirmDialog request={confirmReq} onClose={closeConfirm} />
-      <MessageToast message={message} tone={messageTone} />
+      <MessageToast message={message} />
     </section>
   );
 }

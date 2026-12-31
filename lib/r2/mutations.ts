@@ -1,5 +1,4 @@
 import { recordBytes } from '../album-context';
-import { THUMB_PREFIX } from '../trash-policy';
 import { MAX_FILE_NAME_LENGTH, MAX_FOLDER_DEPTH, MAX_MOVE_ITEMS_PER_REQUEST, MAX_TRASH_ITEMS_PER_REQUEST } from "@/lib/constants";
 import type { ValidatedUploadFile } from "@/lib/upload/media-validation";
 
@@ -21,7 +20,7 @@ import {
   R2ActionError,
 } from "./core";
 import { UPLOAD_ID_PREFIX } from "../media-name";
-import { getTrashRetentionDays, hasReservedSegment, isReservedPath } from '../trash-policy';
+import { getTrashRetentionDays, hasReservedSegment, isReservedPath, THUMB_PREFIX } from '../trash-policy';
 import { trashFiles } from './trash';
 
 const COPY_CONCURRENCY = 4;
@@ -374,6 +373,7 @@ async function relocateFolder(
   const sourcePrefix = buildFolderKey(sourcePath);
   const targetPrefix = buildFolderKey(targetPath);
   const keys = await collectKeys(sourcePath);
+  if (!keys.length) throw new R2ActionError('項目已不存在，請重新整理後再試', 404);
   chargeCopyBudget(keys.length, options.budget);
   const tasks = keys.map((sourceKey) => ({
     sourceKey,
@@ -541,9 +541,11 @@ export async function batchDelete(items: { key: string; isFolder: boolean }[]) {
 }
 
 // 批次移動多個項目到同一個目標路徑（依序處理以避免並行檔名衝突競態）
+// 中途失敗時前面的項目已經搬完，每完成一項就呼叫 onMoved，呼叫端才能回報哪些已移動。
 export async function batchMove(
   items: { key: string; isFolder: boolean }[],
   targetPrefix: string,
+  onMoved?: (key: string) => void,
 ) {
   if (items.length > MAX_MOVE_ITEMS_PER_REQUEST) {
     throw new R2ActionError(`每次最多移動 ${MAX_MOVE_ITEMS_PER_REQUEST} 個項目，請分批操作`);
@@ -561,5 +563,6 @@ export async function batchMove(
       existingNames ??= await listExistingNames(destination);
       await moveFile(item.key, destination, existingNames);
     }
+    onMoved?.(item.key);
   }
 }

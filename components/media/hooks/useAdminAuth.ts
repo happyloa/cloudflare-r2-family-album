@@ -14,6 +14,8 @@ type UseAdminAuthProps = {
   openPassword: OpenPasswordFn;
 };
 
+const SESSION_EXPIRED = "管理模式已逾時，請重新輸入密碼。";
+
 // 密碼僅用於登入。後續要求同時需要 HttpOnly Cookie 和記憶體中的隨機憑證。
 export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
   const [isAdmin, setIsAdmin] = useState(false);
@@ -46,37 +48,22 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
     [pushMessage],
   );
 
-  // 驗證並套用 Token
+  // 驗證並套用 Token；通過時回傳 null，否則回傳原因，由密碼對話框顯示在輸入框下方。
   const validateAndApplyToken = useCallback(
-    async (token: string) => {
+    async (token: string): Promise<string | null> => {
       const version = ++validationVersionRef.current;
       const trimmed = token.trim();
-      if (!trimmed) {
-        clearAdminSession("請輸入管理密碼");
-        return false;
-      }
-
-      if (trimmed.length > MAX_ADMIN_TOKEN_LENGTH) {
-        pushMessage(`管理密碼最多 ${MAX_ADMIN_TOKEN_LENGTH} 個字`, "error");
-        clearAdminSession();
-        return false;
-      }
-
+      if (!trimmed) return "請輸入管理密碼。";
+      if (trimmed.length > MAX_ADMIN_TOKEN_LENGTH) return `管理密碼最多 ${MAX_ADMIN_TOKEN_LENGTH} 個字。`;
       // 密碼放在 HTTP 標頭，瀏覽器只接受 Latin-1 字元；含中文時 fetch 會直接丟 TypeError。
-      if (/[^\u0000-\u00ff]/.test(trimmed)) {
-        pushMessage("管理密碼含有無法傳送的字元，請改用半形英數與符號", "error");
-        clearAdminSession();
-        return false;
-      }
-
-      pushMessage("正在驗證管理密碼…", "info");
+      if (/[^\u0000-\u00ff]/.test(trimmed)) return "管理密碼含有無法傳送的字元，請改用半形英數與符號。";
 
       try {
         const response = await fetch("/api/media", {
           ...jsonRequest("POST", { action: "validate" }, { "x-admin-token": trimmed }),
           signal: AbortSignal.timeout(10000),
         });
-        if (version !== validationVersionRef.current) return false;
+        if (version !== validationVersionRef.current) return "驗證已中斷，請再試一次。";
 
         if (!response.ok) {
           const payload = await response.json().catch(() => null) as {
@@ -84,34 +71,27 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
             retryAfterMinutes?: number;
           } | null;
 
-          clearAdminSession();
-          if (response.status === 429) {
-            const minutes = payload?.retryAfterMinutes ?? 5;
-            pushMessage(`因密碼輸入不正確，請於 ${minutes} 分鐘後再試`, "error");
-          } else if (response.status === 401 && typeof payload?.remainingAttempts === "number") {
-            pushMessage(`管理密碼不正確，還有 ${payload.remainingAttempts} 次機會`, "error");
-          } else if (response.status === 401) {
-            pushMessage("管理密碼不正確，請再試一次", "error");
-          } else {
-            pushMessage("管理驗證服務暫時無法使用，請稍後再試。", "error");
-          }
-          return false;
+          if (response.status === 429) return `密碼錯誤次數過多，請於 ${payload?.retryAfterMinutes ?? 5} 分鐘後再試。`;
+          if (response.status !== 401) return "管理驗證服務暫時無法使用，請稍後再試。";
+          return typeof payload?.remainingAttempts === "number"
+            ? `管理密碼不正確，還有 ${payload.remainingAttempts} 次機會。`
+            : "管理密碼不正確，請再試一次。";
         }
 
         const { token: session } = await response.json() as { token?: unknown };
-        if (version !== validationVersionRef.current || typeof session !== 'string' || !session.startsWith('session.')) return false;
+        if (version !== validationVersionRef.current) return "驗證已中斷，請再試一次。";
+        if (typeof session !== 'string' || !session.startsWith('session.')) return "管理驗證服務暫時無法使用，請稍後再試。";
         setIsAdmin(true);
         adminTokenRef.current = session;
         window.clearTimeout(adminTimeoutRef.current);
         setExpiresAt(Date.now() + ADMIN_SESSION_DURATION_MS);
         adminTimeoutRef.current = window.setTimeout(() => {
-          clearAdminSession("管理模式已逾時，請重新輸入。");
+          clearAdminSession(SESSION_EXPIRED);
         }, ADMIN_SESSION_DURATION_MS);
         pushMessage("已啟用管理模式", "success");
-        return true;
+        return null;
       } catch {
-        pushMessage("驗證時出現錯誤，請檢查網路後重試。", "error");
-        return false;
+        return "無法完成驗證，請檢查網路後重試。";
       }
     },
     [clearAdminSession, pushMessage],
@@ -145,7 +125,7 @@ export function useAdminAuth({ pushMessage, openPassword }: UseAdminAuthProps) {
         headers.set("x-admin-token", token);
       }
       const response = await fetch(input, { ...init, headers, redirect: 'error' });
-      if (response.status === 401 && token && token === adminTokenRef.current) clearAdminSession("管理模式已逾時，請重新輸入。");
+      if (response.status === 401 && token && token === adminTokenRef.current) clearAdminSession(SESSION_EXPIRED);
       return response;
     },
     [clearAdminSession],

@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { getDepth, getPathTrail } from '@/lib/path';
+import { getDepth, getParentPath, getPathTrail } from '@/lib/path';
+import { ROOT_LABEL } from './constants';
 import { Dialog, DialogHeader, Spinner } from './Dialog';
 import { usePresence } from './hooks/usePresence';
 import { ChevronRightIcon, FolderIcon, HomeIcon } from './icons';
@@ -101,7 +102,7 @@ function MovePicker({
     };
   }, [browsePrefix, startPrefix, closing]);
 
-  const trail = [{ label: '根目錄', key: '' }, ...getPathTrail(browsePrefix)];
+  const trail = [{ label: ROOT_LABEL, key: '' }, ...getPathTrail(browsePrefix)];
   const sourceFolderKeys = items.filter((item) => item.isFolder).map((item) => item.key);
   const movingFolder = sourceFolderKeys.length > 0;
 
@@ -111,7 +112,8 @@ function MovePicker({
   const browseDepth = getDepth(browsePrefix);
   const targetTooDeep = movingFolder ? browseDepth + 1 > maxDepth : browseDepth > maxDepth;
   const targetIsSource = isSourceOrDescendant(browsePrefix);
-  const confirmDisabled = submitting || loading || (Boolean(loadError) && !nextCursor) || targetTooDeep || targetIsSource;
+  const alreadyHere = items.every((item) => getParentPath(item.key) === browsePrefix);
+  const confirmDisabled = submitting || loading || (Boolean(loadError) && !nextCursor) || targetTooDeep || targetIsSource || alreadyHere;
   const canEnter = (folderKey: string) => !isSourceOrDescendant(folderKey) && getDepth(folderKey) <= (movingFolder ? maxDepth - 1 : maxDepth);
 
   const handleConfirm = async () => {
@@ -145,7 +147,7 @@ function MovePicker({
                   aria-current={isLast ? 'location' : undefined}
                   className={`flex min-h-9 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-medium transition-colors hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-50 ${isLast ? 'text-surface-50' : 'text-surface-300'}`}
                 >
-                  {index === 0 ? <><HomeIcon className="size-4 shrink-0" />根目錄</> : <span className="truncate">{crumb.label}</span>}
+                  {index === 0 ? <><HomeIcon className="size-4 shrink-0" />{crumb.label}</> : <span className="truncate">{crumb.label}</span>}
                 </button>
               </span>
             );
@@ -218,8 +220,9 @@ function MovePicker({
 
         <div className="space-y-1 text-sm">
           <p className="break-all text-surface-400">
-            目的地：<span className="font-medium text-surface-100">{browsePrefix || '根目錄'}</span>
+            目的地：<span className="font-medium text-surface-100">{browsePrefix || ROOT_LABEL}</span>
           </p>
+          {alreadyHere ? <p className="text-surface-300">項目已經在這個資料夾，請選其他位置。</p> : null}
           {targetTooDeep ? <p className="text-red-300">移動後會超過 {maxDepth} 層</p> : null}
           {targetIsSource ? <p className="text-red-300">不能移動到自己或其子資料夾</p> : null}
         </div>

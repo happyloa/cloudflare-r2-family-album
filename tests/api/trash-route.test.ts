@@ -55,7 +55,7 @@ describe('trash API boundaries', () => {
     expect(errors).not.toHaveBeenCalled();
     mocks.listTrash.mockRejectedValueOnce(new Error('R2 unavailable'));
     const failed = await GET(new NextRequest('https://album.test/api/trash'));
-    expect(failed.status).toBe(500); expect(await failed.json()).toEqual({ error: '無法載入垃圾桶，請稍後再試' });
+    expect(failed.status).toBe(500); expect(await failed.json()).toEqual({ error: '無法載入垃圾桶，請稍後再試。' });
     mocks.permanentlyDeleteTrashFile.mockRejectedValueOnce(new Error('R2 unavailable'));
     await POST(request({ action: 'delete', keys: [key] }));
     expect(errors).toHaveBeenCalledTimes(2);

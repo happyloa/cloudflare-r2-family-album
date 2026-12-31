@@ -465,6 +465,17 @@ test('desktop drag moves media to a folder', async ({ page }, testInfo) => {
   expect(accepted).toBe(true);
 });
 
+test('dragging one selected item moves the whole selection', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', '手機以觸控多選與移動視窗操作。');
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const state = await fixture(page); state.files.set('second.jpg', photo('second.jpg'));
+  await page.goto('/'); await login(page);
+  const card = (name: string) => page.locator('article').filter({ has: page.locator(`[data-media-key="${name}"]`) });
+  for (const name of ['photo.jpg', 'second.jpg']) await card(name).locator('[data-media-key]').click({ modifiers: ['ControlOrMeta'] });
+  await card('photo.jpg').dragTo(page.locator('article').filter({ hasText: '2024回憶' }));
+  await expect.poll(() => state.files.has('2024回憶/photo.jpg') && state.files.has('2024回憶/second.jpg')).toBe(true);
+});
+
 test('the strip shown while dragging accepts drops when folders are out of view', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '手機以觸控多選與移動視窗操作。');
   const state = await fixture(page); await page.goto('/'); await login(page);
@@ -588,7 +599,7 @@ test('returning after a change inside a folder keeps the search and position of 
   const deleteInside = async (name: string) => {
     await more(page, name);
     await page.getByRole('menuitem', { name: '刪除', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: '確定' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '刪除', exact: true }).click();
     await expect.poll(() => state.files.has(`trip 相簿/${name}`)).toBe(false);
     await expect(page.getByRole('button', { name: `預覽媒體 ${name}`, exact: true })).toHaveCount(0);
   };
@@ -608,6 +619,18 @@ test('returning after a change inside a folder keeps the search and position of 
     await expect(page.locator('article button[aria-label^="預覽媒體"]')).toHaveCount(40);
     await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThan(20);
   }
+});
+
+test('select all skips folders inside a collapsed year', async ({ page }) => {
+  await fixture(page); await page.goto('/'); await login(page);
+  await expect(page.getByRole('button', { name: '開啟資料夾 2024回憶' })).toBeVisible();
+  const all = await page.locator('article').count();
+  await page.getByRole('button', { name: /^2024/ }).click();
+  await expect(page.getByRole('button', { name: '開啟資料夾 2024回憶' })).toHaveCount(0);
+  const visible = await page.locator('article').count();
+  expect(visible).toBeLessThan(all);
+  await page.keyboard.press('Control+a');
+  await expect(page.getByRole('toolbar', { name: '已選取項目的操作' })).toContainText(`${visible} 項`);
 });
 
 test('search reveals collapsed folders and finds media on later pages', async ({ page }) => {
@@ -649,7 +672,7 @@ test('password management, create, rename, retry failed move and reach the secon
   await expect(page.getByRole('button', { name: '啟用管理模式' })).toBeVisible();
 });
 
-test('a rejected password shows the remaining attempts above the open dialog', async ({ page }) => {
+test('a rejected password shows the remaining attempts under the field', async ({ page }) => {
   await fixture(page);
   // Answer validation here so the shared server's failure counter stays untouched.
   await page.route('**/api/media', async route => {
@@ -660,7 +683,17 @@ test('a rejected password shows the remaining attempts above the open dialog', a
   await page.getByRole('button', { name: '啟用管理模式' }).click();
   await page.getByLabel('管理密碼', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: '確認' }).click();
-  const toast = page.getByRole('status').filter({ hasText: '還有 4 次機會' });
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('管理密碼不正確，還有 4 次機會。');
+  await expect(page.getByLabel('管理密碼', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('a failed move explains why above the open dialog', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto('/'); await login(page);
+  await more(page, 'photo.jpg'); await page.getByRole('menuitem', { name: /移動$/ }).click();
+  await page.getByRole('button', { name: '2025旅行，進入資料夾' }).click();
+  state.failNextMove(); await page.getByRole('button', { name: '移動到這裡' }).click();
+  const toast = page.getByRole('status').filter({ hasText: '目的地已有同名資料夾' });
   await expect(toast).toBeVisible();
   await expect(page.getByRole('dialog')).toBeVisible();
   // Visibility alone ignores stacking. The toast must be painted on top, yet let clicks through
@@ -688,7 +721,7 @@ test('upload, then delete moves media to the trash only after confirmation', asy
   await expect(page.getByRole('button', { name: '預覽媒體 uploaded.png' })).toBeVisible();
   expect(state.mutations).not.toContain('batch-delete');
   await more(page, 'uploaded.png'); await page.getByRole('menuitem', { name: /刪除$/ }).click();
-  await confirmation.getByRole('button', { name: '確定', exact: true }).click();
+  await confirmation.getByRole('button', { name: '刪除', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '已將 1 個媒體移入垃圾桶' })).toBeVisible();
   await expect(page.getByRole('button', { name: '預覽媒體 uploaded.png' })).toHaveCount(0);
   expect(state.files.has('uploaded.png')).toBe(false);
@@ -700,7 +733,7 @@ test('trash appears only in management mode, previews media and restores safely'
   await expect(page.getByRole('button', { name: '開啟垃圾桶' })).toHaveCount(0);
   await login(page);
   await more(page, 'photo.jpg'); await page.getByRole('menuitem', { name: /刪除$/ }).click();
-  await page.getByRole('button', { name: '確定', exact: true }).click();
+  await page.getByRole('dialog', { name: '刪除項目', exact: true }).getByRole('button', { name: '刪除', exact: true }).click();
   await expect.poll(() => state.trash.size).toBe(1);
   await page.getByRole('button', { name: '開啟垃圾桶' }).click();
   const panel = page.getByRole('dialog', { name: '垃圾桶', exact: true });
@@ -710,6 +743,12 @@ test('trash appears only in management mode, previews media and restores safely'
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: '關閉', exact: true }).click();
   await expect(panel.getByRole('button', { name: '預覽垃圾桶媒體 photo.jpg' })).toBeFocused();
+  // 返回鍵只關閉預覽，垃圾桶還開著。
+  await panel.getByRole('button', { name: '預覽垃圾桶媒體 photo.jpg' }).click();
+  await expect(preview).toBeVisible();
+  await page.goBack();
+  await expect(preview).toHaveCount(0);
+  await expect(panel).toBeVisible();
   await page.screenshot({ path: `.cache/${testInfo.project.name}-trash.png` });
   await panel.getByRole('checkbox', { name: '選取垃圾桶媒體 photo.jpg' }).check();
   state.files.set('photo.jpg', photo('photo.jpg'));

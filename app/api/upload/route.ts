@@ -103,6 +103,6 @@ export async function POST(request: Request) {
     }
     return json({ media, failures, limits, error: "部分檔案上傳失敗，已保留成功項目。" }, 207);
   } catch (error) {
-    return errorResponse(error, "Upload failed", "上傳失敗，請稍後再試。", NO_STORE);
+    return errorResponse(error, "Upload failed", "上傳失敗，請稍後再試。", { headers: NO_STORE });
   }
 }

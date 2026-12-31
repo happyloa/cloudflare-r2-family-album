@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 
-type PasswordOptions = { message: string; onSubmit: (value: string) => Promise<boolean> };
+/** onSubmit 通過時回傳 null，否則回傳要顯示在輸入框下方的原因。 */
+type PasswordOptions = { message: string; onSubmit: (value: string) => Promise<string | null> };
 type ConfirmOptions = { title: string; message: string; confirmLabel: string; danger: boolean };
 type Answer = { resolve: (value: boolean) => void };
 export type PasswordRequest = PasswordOptions & Answer;

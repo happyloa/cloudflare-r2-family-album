@@ -80,10 +80,13 @@ try {
   const publicGet = path => mf.dispatchFetch('https://album.test' + path);
   const thumb = await publicGet(thumbnailUrl);
   assert.equal(thumb.status, 200);
+  // Vinext re-wraps the body, so the length survives only because worker.ts restores it.
+  assert.equal(thumb.headers.get('content-length'), '4');
   assert.equal((await thumb.arrayBuffer()).byteLength, 4);
   const partial = await session(url, { headers: { range: 'bytes=1-3' } });
   assert.equal(partial.status, 206);
   assert.equal(partial.headers.get('content-range'), 'bytes 1-3/8');
+  assert.equal(partial.headers.get('content-length'), '3');
   assert.equal((await partial.arrayBuffer()).byteLength, 3);
   assert.equal((await session(url, { headers: { range: 'bytes=8-' } })).status, 416);
   assert.equal((await bucket.head(uploaded)).httpMetadata.contentType, 'image/png');

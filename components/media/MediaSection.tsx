@@ -22,6 +22,7 @@ export function MediaSection({
   compact,
   controls,
   searchQuery,
+  retry,
   isAdmin,
   isSelected,
   selectionMode,
@@ -41,6 +42,8 @@ export function MediaSection({
   /** 標題列右側的篩選。資料夾裡只有照片時，篩選併入上方控制列，標題列也不必出現。 */
   controls?: ReactNode;
   searchQuery: string;
+  /** 數字改變時，重新嘗試載入先前失敗的縮圖。 */
+  retry: number;
   isSelected: (id: SelectionId) => boolean;
   onDragStart?: (file: MediaFile, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
@@ -109,8 +112,8 @@ export function MediaSection({
                 title={caption ? name : undefined}
                 aria-label={isAdmin && selectionMode ? `${selected ? '取消選取' : '選取'}媒體 ${name}` : `預覽媒體 ${name}`}
               >
-                <div className="thumb-frame h-full w-full overflow-hidden">
-                  <MediaThumbnail media={item} large={featured} onImageLoad={item.key === ambientKey ? onAmbientImage : undefined} />
+                <div className="h-full w-full overflow-hidden">
+                  <MediaThumbnail media={item} large={featured} retry={retry} onImageLoad={item.key === ambientKey ? onAmbientImage : undefined} />
                 </div>
                 {caption ? (
                   <span className={`tile-caption ${item.type === 'video' ? 'pr-20' : ''}`}>

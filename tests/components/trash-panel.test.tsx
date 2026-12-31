@@ -5,6 +5,7 @@ import { TrashPanel } from '@/components/media/TrashPanel';
 import type { TrashMedia } from '@/lib/r2/trash';
 
 afterEach(cleanup);
+const noPreview = { preview: null, onPreview: vi.fn(), onClosePreview: vi.fn() };
 
 it.each([
   { action: 'restore', label: '還原', failedChunk: 2 },
@@ -32,7 +33,7 @@ it.each([
   const confirm = vi.fn().mockResolvedValue(true);
   function Album() {
     const [revision, setRevision] = useState(0);
-    return <TrashPanel open revision={revision} authorizedFetch={authorizedFetch} onClose={vi.fn()} confirm={confirm}
+    return <TrashPanel {...noPreview} open revision={revision} authorizedFetch={authorizedFetch} onClose={vi.fn()} confirm={confirm}
       onChanged={(prefixes) => { onChanged(prefixes); setRevision(value => value + 1); }} />;
   }
   render(<Album />);
@@ -57,9 +58,22 @@ const trashed: TrashMedia = {
 };
 const htmlErrorPage = () => new Response('<!DOCTYPE html><html><body>Worker threw exception</body></html>', { status: 502, headers: { 'Content-Type': 'text/html' } });
 
+it('shows where a file came from without the upload id in its stored name', async () => {
+  const id = '1791115824360-0b5c1c5e-6f0e-4b0e-9d0f-3a1f5c7e9b21-';
+  const files = [
+    { ...trashed, key: 'trash/1', originalKey: `2025旅行/目的地/${id}beach.jpg` },
+    { ...trashed, key: 'trash/2', originalKey: `${id}root.jpg` },
+  ];
+  render(<TrashPanel {...noPreview} open revision={0} authorizedFetch={vi.fn(async () => Response.json({ files, nextCursor: null, retentionDays: 15 }))}
+    onClose={vi.fn()} onChanged={vi.fn()} confirm={vi.fn()} />);
+  expect(await screen.findByText('原位置：2025旅行/目的地')).toBeTruthy();
+  expect(screen.getByText('原位置：全部相簿')).toBeTruthy();
+  expect(document.body.innerHTML).not.toContain(id);
+});
+
 it('shows a Chinese message instead of a JSON parse error when the listing is an HTML error page', async () => {
   const authorizedFetch = vi.fn(async () => htmlErrorPage());
-  render(<TrashPanel open revision={0} authorizedFetch={authorizedFetch} onClose={vi.fn()} onChanged={vi.fn()} confirm={vi.fn()} />);
+  render(<TrashPanel {...noPreview} open revision={0} authorizedFetch={authorizedFetch} onClose={vi.fn()} onChanged={vi.fn()} confirm={vi.fn()} />);
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toBe('無法載入垃圾桶，請重新整理後重試。');
   expect(alert.textContent).not.toMatch(/JSON|Unexpected|DOCTYPE/);
@@ -73,7 +87,7 @@ it('keeps the server message for JSON errors and hides parse errors from HTML ac
   ];
   const authorizedFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST' ? actions.shift()!() : listing());
   const onChanged = vi.fn();
-  render(<TrashPanel open revision={0} authorizedFetch={authorizedFetch} onClose={vi.fn()} onChanged={onChanged} confirm={vi.fn()} />);
+  render(<TrashPanel {...noPreview} open revision={0} authorizedFetch={authorizedFetch} onClose={vi.fn()} onChanged={onChanged} confirm={vi.fn()} />);
   fireEvent.click(await screen.findByRole('checkbox', { name: '選取垃圾桶媒體 photo.jpg' }));
 
   fireEvent.click(screen.getByRole('button', { name: '還原' }));

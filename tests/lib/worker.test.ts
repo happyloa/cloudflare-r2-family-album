@@ -13,8 +13,8 @@ const getByName = vi.fn(() => coordinator);
 const env = { ALBUM_MUTATIONS: { getByName } } as unknown as Parameters<typeof worker.fetch>[1];
 
 beforeEach(() => {
-  mocks.fetch.mockReset(); mocks.purgeExpiredTrash.mockReset();
-  coordinator.fetch.mockReset(); coordinator.cleanup.mockReset(); getByName.mockClear();
+  mocks.fetch.mockReset().mockImplementation(async () => new Response(null)); mocks.purgeExpiredTrash.mockReset();
+  coordinator.fetch.mockReset().mockImplementation(async () => new Response(null)); coordinator.cleanup.mockReset(); getByName.mockClear();
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -58,6 +58,38 @@ it('serializes mutations and scheduled cleanup, releases failures and lets reads
   release();
   await failed; await second; await cleanup;
   expect(events).toEqual(['GET', 'PATCH', 'DELETE', 'cleanup']);
+});
+
+it('keeps the usage query behind pending writes even when its path is encoded', async () => {
+  const object = new AlbumMutations({ storage: { get: async () => undefined, list: async () => new Map() } } as unknown as DurableObjectState, env);
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const events: string[] = [];
+  mocks.fetch.mockImplementation(async (request: Request) => {
+    events.push(request.method);
+    if (request.method === 'PATCH') await blocked;
+    return new Response('ok');
+  });
+  const write = object.fetch(new Request('https://album.test/api/media', { method: 'PATCH' }));
+  const usage = object.fetch(new Request('https://album.test/api//media/us%61ge/'));
+  await vi.waitFor(() => expect(events).toEqual(['PATCH']));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(events).toEqual(['PATCH']);
+  release();
+  await write; await usage;
+  expect(events).toEqual(['PATCH', 'GET']);
+});
+
+it('sends a body with a known length through a fixed-length stream', async () => {
+  const lengths: number[] = [];
+  vi.stubGlobal('FixedLengthStream', class extends TransformStream { constructor(length: number) { super(); lengths.push(length); } });
+  mocks.fetch.mockResolvedValueOnce(new Response('photo', { status: 206, headers: { 'Content-Length': '5', 'Content-Range': 'bytes 0-4/9' } }));
+  const response = await worker.fetch(new Request('https://album.test/api/media?file=a.jpg'), env, ctx);
+  expect(response.status).toBe(206);
+  expect(response.headers.get('content-range')).toBe('bytes 0-4/9');
+  expect(await response.text()).toBe('photo');
+  expect(lengths).toEqual([5]);
+  vi.unstubAllGlobals();
 });
 
 it('coordinates every API read except public browsing, however the slashes are written', async () => {

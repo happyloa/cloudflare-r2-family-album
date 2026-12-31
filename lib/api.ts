@@ -25,9 +25,16 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
 /** 前端帶進來的分頁游標是否可以交給 R2。 */
 export const isValidCursor = (cursor: string) => cursor.length <= MAX_CURSOR_LENGTH && !/[\u0000-\u001f]/.test(cursor);
 
-/** R2ActionError 是預期中的拒絕，照原本的狀態與訊息回應；其他錯誤記錄後回 500 與固定訊息。 */
-export function errorResponse(error: unknown, logLabel: string, fallback: string, headers?: HeadersInit) {
-  if (error instanceof R2ActionError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
+/** R2ActionError 是預期中的拒絕，照原本的狀態與訊息回應；其他錯誤記錄後回 500 與固定訊息。details 會併入回應內容。 */
+export function errorResponse(
+  error: unknown,
+  logLabel: string,
+  fallback: string,
+  { headers, details }: { headers?: HeadersInit; details?: Record<string, unknown> } = {},
+) {
+  if (error instanceof R2ActionError) {
+    return NextResponse.json({ error: error.message, ...details }, { status: error.status, headers });
+  }
   console.error(logLabel, error);
-  return NextResponse.json({ error: fallback }, { status: 500, headers });
+  return NextResponse.json({ error: fallback, ...details }, { status: 500, headers });
 }

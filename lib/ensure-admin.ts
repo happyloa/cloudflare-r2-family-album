@@ -128,11 +128,14 @@ export async function requireAdmin(
     }
   }
 
+  // 沒帶密碼不是在猜密碼，不計入失敗次數，否則隨便打幾次 API 就能讓同一網路的家人無法登入。
+  if (!providedToken) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   // 速率限制只管猜密碼。放在 session 驗證之後，同一網路有人打錯密碼時，已登入的家人仍能繼續操作。
   if (getCount(key) >= MAX_FAILURES || isTrackingFull(key)) return tooManyFailures();
 
   // 密碼驗證
-  if (!providedToken || !timingSafeEqual(providedToken, adminToken)) {
+  if (!timingSafeEqual(providedToken, adminToken)) {
     const failures = increment(key);
     if (failures >= MAX_FAILURES) return tooManyFailures();
     return NextResponse.json(

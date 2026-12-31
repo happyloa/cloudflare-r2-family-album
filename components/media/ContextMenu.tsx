@@ -2,6 +2,8 @@
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useMenu } from './hooks/useMenu';
+
 export type ContextMenuItem =
   | {
       type?: 'item';
@@ -41,37 +43,11 @@ export function ContextMenu({
     setPos({ x: nextX, y: nextY, originX: x - nextX, originY: y - nextY });
   }, [open, x, y]);
 
-  // 開啟時把 focus 移入選單、補上方向鍵在項目間移動；關閉時把焦點還給觸發前的元素，
-  // 讓鍵盤使用者不必再 Tab 過整個頁面才能到達剛開出來的選單。
+  useMenu(ref, open, onClose);
+
+  // 選單固定在游標的位置，頁面捲動或改變大小後就對不上了，直接關閉。
   useEffect(() => {
     if (!open) return;
-
-    const getMenuItems = () =>
-      Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
-
-    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusTimer = window.setTimeout(() => {
-      getMenuItems()[0]?.focus({ preventScroll: true });
-    }, 0);
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) onClose();
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-
-      const items = getMenuItems();
-      event.preventDefault();
-      const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
-      const delta = event.key === 'ArrowDown' ? 1 : -1;
-      const nextIndex = currentIndex === -1 ? 0 : (currentIndex + delta + items.length) % items.length;
-      items[nextIndex]?.focus();
-    };
     const openingScroll = { x: window.scrollX, y: window.scrollY };
     const handleScroll = (event: Event) => {
       if (ref.current?.contains(event.target as Node)) return;
@@ -79,17 +55,11 @@ export function ContextMenu({
       onClose();
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKey);
     window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('resize', onClose);
     return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKey);
       window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', onClose);
-      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [open, onClose]);
 

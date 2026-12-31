@@ -1,3 +1,5 @@
+/** 根目錄在畫面上的名稱。 */
+export const ROOT_LABEL = '全部相簿';
 // A token must fit safely in an HTTP request header. This avoids rejecting
 // normal generated secrets (which are commonly 32–256 characters long).
 export const MAX_ADMIN_TOKEN_LENGTH = 4096;

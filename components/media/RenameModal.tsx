@@ -32,6 +32,7 @@ function splitName(target: MediaTarget) {
 function validate(sanitized: string, target: MediaTarget, extension: string) {
   if (!sanitized) return '名稱不能為空';
   if (target.isFolder && sanitized.length > MAX_FOLDER_NAME_LENGTH) return `資料夾名稱最多 ${MAX_FOLDER_NAME_LENGTH} 個字`;
+  if (target.isFolder && isPeriodOnlyPathSegment(sanitized)) return '請輸入有效的資料夾名稱';
   if (isPeriodOnlyPathSegment(sanitized) || (!target.isFolder && sanitized.length + extension.length > MAX_FILE_NAME_LENGTH)) {
     return `請輸入有效的名稱，檔案名稱最多 ${MAX_FILE_NAME_LENGTH} 個字元。`;
   }

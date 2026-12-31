@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import { BUCKET_LIMIT_BYTES } from '@/lib/constants';
-import { useFocusTrap } from './hooks/useFocusTrap';
+import { BUCKET_LIMIT_BYTES, BUCKET_LIMIT_LABEL, MAX_BATCH_ITEMS } from '@/lib/constants';
+import { useMenu } from './hooks/useMenu';
 import { usePresence } from './hooks/usePresence';
 import { CloseIcon, FolderPlusIcon, LogoutIcon, MoveIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from './icons';
 
@@ -21,7 +21,7 @@ function UsageMeter({ usageBytes, loading, error }: Usage) {
   const failed = usageBytes === null && Boolean(error);
   const over = usageBytes !== null && usageBytes > BUCKET_LIMIT_BYTES;
   const percent = Math.min(((usageBytes ?? 0) / BUCKET_LIMIT_BYTES) * 100, 100);
-  const label = usageBytes !== null ? `${formatBytes(usageBytes)} / 10 GB` : failed ? '讀取失敗' : loading ? '讀取中…' : '—';
+  const label = usageBytes !== null ? `${formatBytes(usageBytes)} / ${BUCKET_LIMIT_LABEL}` : failed ? '讀取失敗' : loading ? '讀取中…' : '—';
   return (
     <div className="mt-1.5 border-t border-hairline px-3 pt-2.5 pb-1.5" title={error || undefined}>
       <div className="flex items-center justify-between gap-3 text-xs leading-5 tabular-nums">
@@ -40,12 +40,13 @@ function UsageMeter({ usageBytes, loading, error }: Usage) {
  * 平常是新增、垃圾桶與退出；選取項目後換成批次操作。
  */
 export function AdminDock({
-  selectedCount, canSelectAll, usage, uploading, canCreateFolder,
+  selectedCount, selectableCount, usage, uploading, canCreateFolder,
   onPickUpload, onCreateFolder, onOpenTrash, onExitAdmin,
   onSelectAll, onClearSelection, onMoveSelected, onRenameSelected, onDeleteSelected
 }: {
   selectedCount: number;
-  canSelectAll: boolean;
+  /** 畫面上可以選取的項目總數。 */
+  selectableCount: number;
   usage: Usage;
   uploading: boolean;
   canCreateFolder: boolean;
@@ -61,22 +62,14 @@ export function AdminDock({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { shown: menuShown, closing: menuClosing } = usePresence(menuOpen || null, 130);
-  const menuRef = useFocusTrap<HTMLDivElement>(menuOpen, { onEscape: () => setMenuOpen(false) });
+  const menuRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // 選單開著時不蓋一層透明遮罩，外面的按鈕一次就按得到。
+  useMenu(menuRef, menuOpen, closeMenu, addRef);
   const menuId = useId();
   const selecting = selectedCount > 0;
-
-  // 點選單外面就關閉；選單開著時不蓋一層透明遮罩，外面的按鈕一次就按得到。
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      // 「新增」自己會切換開關，不能先在這裡關掉。
-      if (!menuRef.current?.contains(target) && !addRef.current?.contains(target)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [menuOpen, menuRef]);
+  const canSelectAll = selectedCount < Math.min(selectableCount, MAX_BATCH_ITEMS);
 
   // 登入後管理入口消失，選取結束後批次按鈕也會消失；焦點沒有著落時交給「新增」。
   useEffect(() => {
@@ -97,7 +90,9 @@ export function AdminDock({
             <button type="button" className="icon-btn" onClick={onClearSelection} aria-label="清除選取" title="清除選取"><CloseIcon /></button>
             <span aria-live="polite" className="px-1 text-sm font-medium whitespace-nowrap text-surface-50 tabular-nums"><span className="max-sm:sr-only">已選取 </span>{selectedCount} 項</span>
             <span className="mx-1 hidden h-5 w-px bg-hairline sm:block" aria-hidden />
-            <button type="button" className="dock-btn px-2.5! sm:px-3!" onClick={onSelectAll} disabled={!canSelectAll} hidden={!canSelectAll}>全選</button>
+            <button type="button" className="dock-btn px-2.5! sm:px-3!" onClick={onSelectAll} disabled={!canSelectAll} hidden={!canSelectAll}>
+              {selectableCount > MAX_BATCH_ITEMS ? <><span className="max-sm:sr-only">選取</span>前 {MAX_BATCH_ITEMS} 項</> : '全選'}
+            </button>
             <button type="button" className="dock-btn max-sm:hidden!" onClick={onRenameSelected} hidden={selectedCount !== 1}><PencilIcon className="size-[1.125rem]" />改名</button>
             <button type="button" className="dock-btn px-2.5! sm:px-3!" onClick={onMoveSelected}><MoveIcon className="size-[1.125rem]" />移動</button>
             <button type="button" className="dock-btn px-2.5! sm:px-3!" data-tone="danger" onClick={onDeleteSelected}><TrashIcon className="size-[1.125rem]" />刪除</button>
@@ -115,25 +110,24 @@ export function AdminDock({
         {menuShown ? (
           <div
             ref={menuRef}
-            id={menuId}
-            role={menuClosing ? undefined : 'menu'}
-            aria-label="選擇要加入的內容"
             className="menu absolute bottom-full left-0 mb-2.5 w-60"
             style={{ transformOrigin: '2.5rem 100%' }}
             data-closing={menuClosing || undefined}
             inert={menuClosing}
           >
-            <button type="button" role="menuitem" className="menu-item" disabled={uploading} onClick={choose(onPickUpload)}><UploadIcon />上傳檔案</button>
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              disabled={!canCreateFolder}
-              title={canCreateFolder ? undefined : '已達兩層，請回上一層建立資料夾。'}
-              onClick={choose(onCreateFolder)}
-            >
-              <FolderPlusIcon />{canCreateFolder ? '建立資料夾' : '已達資料夾層數上限'}
-            </button>
+            <div id={menuId} role={menuClosing ? undefined : 'menu'} aria-label="選擇要加入的內容">
+              <button type="button" role="menuitem" className="menu-item" disabled={uploading} onClick={choose(onPickUpload)}><UploadIcon />上傳檔案</button>
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                disabled={!canCreateFolder}
+                title={canCreateFolder ? undefined : '已達兩層，請回上一層建立資料夾。'}
+                onClick={choose(onCreateFolder)}
+              >
+                <FolderPlusIcon />{canCreateFolder ? '建立資料夾' : '已達資料夾層數上限'}
+              </button>
+            </div>
             <UsageMeter {...usage} />
           </div>
         ) : null}

@@ -90,13 +90,15 @@ bucket 不要開啟公開的 `r2.dev` 網址或綁定自訂網域，否則知道
 - 資料夾最多兩層，名稱最多 30 字。一次最多移動或刪除 200 項，每 10 項一個請求。
 - 資料夾操作超過 `MAX_FOLDER_OPERATION_OBJECTS` 時，超出的資料夾會被擋下，排在前面的可能已經完成。要先分批搬走內容。
 - 刪除資料夾會把內容上移一層，資料夾本身無法還原。
-- 10 GB 容量條只是前端提醒，不是伺服器配額或零費用保證。批次操作不是交易，失敗時可能已完成一部分。
+- 10 GB 容量條只是前端提醒，不是伺服器配額或零費用保證。批次操作不是交易，失敗時可能已完成一部分；批次移動的錯誤回應會以 `completedKeys` 列出已移走的項目。
+- 寫入依序執行。有人上傳時，其他上傳、整理與容量查詢會等它傳完，瀏覽和登入不受影響。
 - 密碼限速的計數存在 Durable Object 記憶體，閒置、重新啟動或部署後歸零。
 - Workers Free 每日 10 萬次請求，用完後整站要到台灣時間 08:00 才恢復。
 
 ## 依賴維護
 
 - `overrides`：`satori` 的 `fflate` 固定 0.7.5（0.8 不相容）。移除前確認上游已修補，並通過 `npm audit` 與完整驗證。
+- `overrides` 的 `ws` 固定 8.23.4。`miniflare` 與 `@cloudflare/vite-plugin` 目前指定 8.23.1，`npm audit` 會回報 4 個高風險公告，只影響開發工具。兩者都改用 8.23.4 以上的版本後才能移除，移除後再跑一次 `npm audit`。
 - `@cloudflare/vite-plugin` 留在 1.x。2.x 只讀 `cloudflare.config.ts`，升級前要先把 `wrangler.jsonc` 遷移過去。
 - `allowScripts` 只核准 `esbuild` 與 `workerd`，版本要與 lockfile 一致。被阻擋時用 `npm install-scripts ls` 檢查。
 - npm 12 預設 `allow-remote=none`，`npm update` 會在 `@tailwindcss/oxide-wasm32-wasi` 失敗；改用 `npm install <套件>@<版本>`。

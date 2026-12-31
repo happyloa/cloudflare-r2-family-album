@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import type { UploadIssues, UploadStatus } from './hooks/useDropUpload';
 import { usePresence } from './hooks/usePresence';
 import { AlertIcon, CheckIcon, CloseIcon, UploadIcon } from './icons';
+import { ROOT_LABEL } from './constants';
 import { Spinner } from './Dialog';
 
 /** 從桌面拖檔案進來時的提示。 */
@@ -46,7 +47,7 @@ export function UploadCard({ status, issues, onDismiss }: { status: UploadStatus
           <div role="progressbar" aria-label="上傳進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined} className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
             <div className={`h-full rounded-full bg-primary-300 transition-[width] duration-300 ${percent === null ? 'w-1/3 animate-pulse' : ''}`} style={percent === null ? undefined : { width: `${percent}%` }} />
           </div>
-          <p className="mt-2.5 truncate text-xs leading-5 text-surface-400">存到「{view.status.prefix || '根目錄'}」</p>
+          <p className="mt-2.5 truncate text-xs leading-5 text-surface-400">存到「{view.status.prefix || ROOT_LABEL}」</p>
           <p className="text-xs leading-5 text-surface-400">完成前請不要關閉這個頁面。</p>
         </>
       ) : (

@@ -28,7 +28,7 @@
     "verify": "npm run check:vinext && npm run typecheck && npm run test:run && npm run build && npm run test:trash:worker && npm run test:mutations:worker"
   },
   "dependencies": {
-    "@fontsource-variable/noto-sans-tc": "^5.3.2",
+    "@fontsource-variable/noto-sans-tc": "^6.0.1",
     "@vinext/cloudflare": "^1.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -49,13 +49,14 @@
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
   },
   "overrides": {
     "satori": {
       "fflate": "0.7.5"
-    }
+    },
+    "ws": "8.23.4"
   }
 }

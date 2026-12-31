@@ -37,11 +37,12 @@ function PasswordForm({ request, closing, maxLength, onClose }: PasswordPromptMo
     setSubmitting(true);
     setError('');
     try {
-      if (await request.onSubmit(trimmed)) {
+      const failure = await request.onSubmit(trimmed);
+      if (failure === null) {
         onClose(true);
         return;
       }
-      setError('驗證未通過，請確認提示後重試。');
+      setError(failure);
       inputRef.current?.select();
     } catch {
       setError('驗證時發生錯誤，請稍後再試。');

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { MediaFile } from '../types';
 
-type PreviewState = {
+export type PreviewState = {
   media: MediaFile | null;
   trigger: HTMLElement | null;
   /** 瀏覽器已經播過返回動畫（例如 iOS 從邊緣滑回），預覽就直接關閉。 */

@@ -131,18 +131,22 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
   const nextCursorRef = useRef<string | null>(null);
   // 進行中的請求，沒有時為 null。換成別的 controller，就代表自己已經被新的請求取代。
   const requestControllerRef = useRef<AbortController | null>(null);
+  // 使用者正在等的載入還沒讀完。這時被背景對帳取代，失敗也要照一般載入處理，不能只留下空白的畫面。
+  const awaitedRef = useRef(false);
 
   // 載入整個資料夾的清單。silent=true 時不顯示骨架，用於樂觀更新後的背景對帳。
   // 中途失敗時，一般載入保留已讀到的分頁，由「載入更多」接續；背景對帳則維持原畫面。
   const loadMedia = useCallback(
     async (prefix = currentPrefixRef.current, options: { silent?: boolean } = {}) => {
       // A delayed silent reconcile for a folder that is no longer open must not
-      // abort the active request for the newly selected folder.
-      if (options.silent && prefix !== currentPrefixRef.current) return;
+      // abort the active request for the newly selected folder. A folder that was
+      // just opened is about to be loaded normally, so it needs no reconcile either.
+      if (options.silent && (prefix !== currentPrefixRef.current || prefix !== loadedPrefixRef.current)) return;
 
       const isNavigation = !options.silent && prefix !== loadedPrefixRef.current;
       const remembered = isNavigation ? listingsRef.current.get(prefix) : undefined;
-      const inBackground = options.silent || remembered !== undefined;
+      const inBackground = remembered !== undefined || (Boolean(options.silent) && !awaitedRef.current);
+      awaitedRef.current = !inBackground;
       requestControllerRef.current?.abort();
       const controller = new AbortController();
       requestControllerRef.current = controller;
@@ -186,6 +190,7 @@ export function useMediaData({ pushMessage, initialPrefix = '' }: UseMediaDataPr
       // The prefix can change before its replacement request starts. The
       // latest request still owns the loading flag and must release it.
       requestControllerRef.current = null;
+      awaitedRef.current = false;
       setLoading(false);
       if (prefix !== currentPrefixRef.current) return;
 
