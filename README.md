@@ -98,5 +98,6 @@ bucket 不要開啟公開的 `r2.dev` 網址或綁定自訂網域，否則知道
 
 - `overrides`：`satori` 的 `fflate` 固定 0.7.5（0.8 不相容）。移除前確認上游已修補，並通過 `npm audit` 與完整驗證。
 - `@cloudflare/vite-plugin` 留在 1.x。2.x 只讀 `cloudflare.config.ts`，升級前要先把 `wrangler.jsonc` 遷移過去。
+- `overrides` 的 `ws` 固定 8.23.4。`miniflare` 與 `@cloudflare/vite-plugin` 目前指定 8.23.1，`npm audit` 會回報 4 個高風險公告，只影響開發工具。兩者都改用 8.23.4 以上的版本後才能移除，移除後再跑一次 `npm audit`。
 - `allowScripts` 只核准 `esbuild` 與 `workerd`，版本要與 lockfile 一致。被阻擋時用 `npm install-scripts ls` 檢查。
 - npm 12 預設 `allow-remote=none`，`npm update` 會在 `@tailwindcss/oxide-wasm32-wasi` 失敗；改用 `npm install <套件>@<版本>`。
